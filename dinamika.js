@@ -1,0 +1,2 @@
+// dibuat otomatis oleh pipeline/ingest_climate.py - JANGAN diedit tangan
+window.DINAMIKA = {"nino34":{"value":2.73,"date":"2026-11-29","src":"BoM, Niño3.4 relatif mingguan","scale":"bom"},"soi":{"value":-10.7,"date":"2026-12-03","src":"BoM, SOI 30-hari","scale":"bom"},"dmi":{"value":0.32,"date":"2026-11-29","src":"BoM, IOD (DMI) mingguan","scale":"bom"},"mjo":{"phase":2,"amp":1.73,"date":"2026-12-03","src":"BoM, MJO RMM","scale":"bom"},"generated":"2026-12-05T05:26Z"};
