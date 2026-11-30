@@ -311,6 +311,38 @@ def wperc(vals, w, qs):
     return np.interp(qs, cw, v)
 
 
+DAILY_POE = [20, 50]          # ambang hujan harian (mm/hari) — kriteria harian BMKG: sedang >=20, lebat >=50
+
+
+def pooled_daily(mats, steps):
+    """akumulasi hujan per HARI (WITA, 8 slot 02..23) untuk tiap skenario -> statistik gabungan (bobot sama per model).
+    Persentil 24 jam harus dihitung dari total tiap skenario (tidak bisa dari menjumlah persentil 3 jam)."""
+    days = {}
+    for k, st in enumerate(steps):
+        days.setdefault(st[:10], []).append(k)
+    out = {"dates": [], "mean": [], "p10": [], "p50": [], "p90": [], "poe": {str(t): [] for t in DAILY_POE}}
+    for d, idx in sorted(days.items()):
+        if len(idx) != 8:
+            continue
+        vals, wts = [], []
+        for m in mats:
+            sub = m[:, idx]
+            ok = ~np.isnan(sub).any(axis=1)
+            if ok.sum():
+                v = sub[ok].sum(axis=1)
+                vals.append(v); wts.append(np.full(v.size, 1.0 / v.size))
+        if len(vals) < 2:
+            continue
+        v = np.concatenate(vals); w = np.concatenate(wts)
+        p10, p50, p90 = wperc(v, w, [0.10, 0.50, 0.90])
+        out["dates"].append(d)
+        out["mean"].append(r1(np.average(v, weights=w)))
+        out["p10"].append(r1(p10)); out["p50"].append(r1(p50)); out["p90"].append(r1(p90))
+        for t in DAILY_POE:
+            out["poe"][str(t)].append(r2(w[v >= t].sum() / w.sum()))
+    return out
+
+
 def pooled_products(mats, thr):
     """mats: list matriks precip3 (M_i, n). Bobot sama per MODEL (bukan per member)."""
     n = mats[0].shape[1]
@@ -459,7 +491,7 @@ def main():
         for p in points:
             mats = [pool_mats[k][p[0]] for k in fresh if p[0] in pool_mats[k]]
             if len(mats) >= 2:
-                pooled_pts[p[0]] = {"precip3": pooled_products(mats, POE)}
+                pooled_pts[p[0]] = {"precip3": pooled_products(mats, POE), "daily": pooled_daily(mats, steps)}
     elif old and old.get("pooled"):
         pooled_pts = old["pooled"].get("points", {})
 
