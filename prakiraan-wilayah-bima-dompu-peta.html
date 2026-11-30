@@ -1641,7 +1641,7 @@ function slotAgg(pi, hidx, dateStr, slotHour, src){
     if(!pp || pp.nm<2 || pp.poe['1']==null) return Object.assign({}, base, { pens:null });     // tanpa ensemble -> Hasil analisis
     const p1 = pp.poe['1'];
     // hujan bila >= PENS_THR skenario memprakirakan >=1 mm/3 jam; intensitas dari skenario tengah (median)
-    let wcat = p1 >= thr ? wxFromPrecip3(Math.max(pp.p50 || 0, 0.5)) : cloudCatOf(pi, hidx, dateStr, slotHour);
+    let wcat = p1 >= thr ? nbUpgrade(wxFromPrecip3(Math.max(pp.p50 || 0, 0.5)), pi, dateStr, slotHour) : cloudCatOf(pi, hidx, dateStr, slotHour);
     // tanda ▲/▼ = hasil berubah karena kondisi atmosfer dibanding ambang biasa 50%
     const shift = src==='pensana' && (p1>=thr) !== (p1>=PENS_THR) ? (p1>=thr ? 'up' : 'down') : null;
     return Object.assign({}, base, { wcat, shift, env, pens:p1, pensW:pp.poe1w, pens10:pp.poe['10'], pensThr:thr, tsPot: tsPotential(pi, hidx, dateStr, slotHour, wcat, env.mode) });
@@ -1756,6 +1756,35 @@ function avgSlotMm(pi, hidx, dateStr, slotHour){
   }
   return n ? s : null;
 }
+// ---- TITIK SEKITAR untuk HUJAN SEDANG (pipeline/verify_tetangga.py) ----
+// Model meratakan hujan konvektif: rata² 4 model >=5 mm/3 jam di titik kecamatan hampir tak pernah terjadi (1 dari 106 kejadian
+// CMORPH >=5 mm tertangkap). Hujan deras sering muncul di kotak grid tetangga. Aturan: kotak yang SUDAH hujan dinaikkan dari
+// Ringan ke SEDANG bila rata² 4 model >=2 mm/3 jam di titik mana pun (kecamatan/grid 0,15°) dalam radius 15 km.
+// Uji 13 Okt–29 Nov 2026 (11 titik, 106 kejadian >=5 mm): hari ini 59/106 tertangkap, CSI 0,27 (titik saja >=5 mm: 1/106, CSI 0,01);
+// besok CSI 0,23. Hujan LEBAT (>=10 mm) tidak dapat diprakirakan andal oleh model global (CSI <0,1 untuk semua aturan) -> tidak diubah.
+const NB_KM = 15, NB_MM = 2;
+let _nbList = null, _hidxAll = null, _hidxAllSrc = null;
+function nbList(){
+  if(_nbList) return _nbList;
+  const km = (a,b)=>{ const r=Math.PI/180, dl=(b.lat-a.lat)*r, dn=(b.lon-a.lon)*r, x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2; return 6371*2*Math.asin(Math.sqrt(x)); };
+  return (_nbList = STATION_POINTS.map(sp=>POINTS.map((p,j)=>km(sp,p)<=NB_KM ? j : -1).filter(j=>j>=0)));
+}
+function hourIndexAll(){
+  if(_hidxAll && _hidxAllSrc===state.pointsData) return _hidxAll;
+  _hidxAllSrc = state.pointsData;
+  return (_hidxAll = POINTS.map((_,i)=>{ const m = new Map(); (state.pointsData[i]?.hours||[]).forEach(h=>m.set(h.time, h)); return m; }));
+}
+function nbMaxMm(pi, dateStr, slotHour){
+  const H = hourIndexAll(); let mx = null;
+  nbList()[pi].forEach(j=>{ const v = avgSlotMm(j, H, dateStr, slotHour); if(v!=null) mx = mx==null ? v : Math.max(mx, v); });
+  return mx;
+}
+// naikkan Ringan -> Sedang bila titik sekitar memenuhi; selain itu kategori tetap
+function nbUpgrade(cat, pi, dateStr, slotHour){
+  if(!cat || cat!==WX_CATS.hujanringan) return cat;
+  const mx = nbMaxMm(pi, dateStr, slotHour);
+  return (mx!=null && mx>=NB_MM) ? WX_CATS.hujansedang : cat;
+}
 // hujan slot terkoreksi pola jam: 0,5 × slot model + 0,5 × total harian model × porsi slot (pola teramati). null bila hari tak lengkap.
 const _dayTotMemo = new WeakMap();
 function polaSlotMm(pi, hidx, dateStr, slotHour, mm){
@@ -1813,7 +1842,7 @@ function consensusCat(pi, hidx, dateStr, slotHour, mm, mode){
     if(sm!=null) mmCat = Math.max(mm||0, sm);
   }
   if(wetOk && (poe1==null || poe1>=poeMin || strong)){
-    let cat = wxFromPrecip3(mmCat);
+    let cat = nbUpgrade(wxFromPrecip3(mmCat), pi, dateStr, slotHour);
     if(cat){
       if(ts>=(mode==='wet'?1:2) && mmCat>=(mode==='wet'?3:5)) cat = withThunder(cat);   // kode petir model (GFS) -> Hujan Petir / Lebat+Petir sesuai intensitas
       return cat;
@@ -2122,6 +2151,7 @@ function renderProdukTable(){
     + (src==='pens' ? `<br><b>Peluang ensemble</b> = dari ±170 skenario 4 model ensemble (ECMWF, AIFS, GEFS, ICON-EPS; bobot sama per model). Angka di bawah kategori = <b>peluang hujan ≥1 mm dalam slot 3 jam itu</b>; kotak ditulis hujan bila peluang ≥${Math.round(PENS_THR*100)}%, intensitas dari skenario tengah. <b>▸</b> = slot pertama hujan (perkiraan <b>mulai hujan</b>). "(±3j xx%)" = peluang hujan terjadi di slot itu atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam. Ambang ${Math.round(PENS_THR*100)}% bersifat sementara sampai arsip ensemble cukup untuk diuji. Hari tanpa data ensemble memakai Hasil analisis. Salin TSV tetap tanpa persen (format produk). ` : '')
     + (src==='ens' ? '<br>ECMWF ENS: RH tidak tersedia; kalau data ENS terakhir belum sinkron gridnya, jam bisa geser ±1. ' : '')
     + (sbActive() ? `<br><b>Suhu, RH, angin</b> Bandara, Kota Bima, Palibelo, Woha, Bolo <b>dikoreksi dengan pengamatan SYNOP Bima</b> (bias per model & jam, ${window.SYNOP_BIAS.period[0]}–${window.SYNOP_BIAS.period[1]}): model terlalu lemah untuk angin laut siang–sore & terlalu dingin malam hari. Atur di tab Verifikasi. ` : '')
+    + `<br><b>Hujan Sedang</b> juga ditulis bila kotak sudah hujan dan rata² model ≥${NB_MM} mm/3 jam di titik mana pun dalam ${NB_KM} km (model meratakan hujan konvektif; uji CMORPH: kejadian ≥5 mm tertangkap 56%, sebelumnya 1%). Hujan Lebat/Sangat Lebat hanya bila model sendiri ≥10/20 mm — model global hampir tidak mampu memprakirakan hujan lebat lokal.`
     + `<br><b>⚡</b> = potensi petir siang–sore (CAPE ECMWF & GFS ≥${TS_CAPE} J/kg + hujan model ≥${TS_MM} mm/3 jam; ±separuh tanda tanpa petir) — penanda, bukan kategori; tidak ikut Salin TSV/Cetak.`
     + `<br><b>Legenda cuaca:</b> ${WX_LEGEND}. Dari curah hujan 3-jam + kode cuaca model. <b>Bukan produk resmi BMKG</b> — alat bantu keputusan.`;
 
