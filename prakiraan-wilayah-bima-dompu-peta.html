@@ -315,6 +315,7 @@
         <select id="paramSel">
           <option value="hujan">Curah hujan (3 jam)</option>
           <option value="hujan24">Curah hujan (akumulasi 24 jam)</option>
+          <option value="peluang">Peluang hujan — ensemble ±170 skenario (%)</option>
           <option value="suhu">Suhu</option>
           <option value="angin">Angin</option>
           <option value="rh">Kelembapan</option>
@@ -506,6 +507,7 @@
           <span id="tafNote" class="si-sub"></span>
         </div>
         <div id="tafChecks" style="margin-top:8px"></div>
+        <div id="tafEns" style="margin-top:8px"></div>
         <div id="tafAgree" style="margin-top:8px"></div>
         <div id="tafCompare" style="margin-top:8px"></div>
         <div id="tafBasis" style="margin-top:8px"></div>
@@ -935,7 +937,9 @@ const PARAM_DEF = {
   hujan24:{ label:'Curah hujan 24 jam', unit:'mm', stops:[[0,'#152f7a'],[1,'#2f5fc4'],[2,'#4f9fe0'],[5,'#a9d8f0'],[7,'#cbe3f2'],[9,'#f3e6c8'],[10,'#fff3c2'],[12,'#ffd93f'],[15,'#ff9a3f'],[50,'#e0463f'],[100,'#7a1f1f']] },
   suhu: { label:'Suhu', unit:'°C', stops:[[20,'#5b9bd5'],[24,'#a9d2ee'],[27,'#6fcf97'],[30,'#e2c93f'],[33,'#e2984a'],[36,'#d9453f']] },
   angin:{ label:'Kec. angin', unit:'km/j', stops:[[0,'#ffffff'],[10,'#cfe9f5'],[20,'#a9dced'],[30,'#bfe6b0'],[40,'#8fd17a'],[50,'#d7d878'],[65,'#f5c542'],[90,'#f0943f'],[120,'#e0573f']] },
-  rh:   { label:'Kelembapan', unit:'%', stops:[[40,'#e2984a'],[55,'#e2c93f'],[70,'#ffffff'],[85,'#6fcf97'],[95,'#4fbfae'],[100,'#5b9bd5']] }
+  rh:   { label:'Kelembapan', unit:'%', stops:[[40,'#e2984a'],[55,'#e2c93f'],[70,'#ffffff'],[85,'#6fcf97'],[95,'#4fbfae'],[100,'#5b9bd5']] },
+  // peluang hujan >=1 mm/3 jam dari ensemble gabungan (ECMWF·AIFS·GEFS·ICON-EPS); dikalibrasi otomatis bila arsip sudah cukup
+  peluang:{ label:'Peluang hujan ≥1 mm/3 jam (ensemble)', unit:'%', stops:[[0,'#ffffff'],[10,'#d6eaf5'],[20,'#a9d8f0'],[30,'#6fb7e6'],[40,'#3d8fd1'],[50,'#ffd93f'],[60,'#ff9a3f'],[70,'#e0463f'],[85,'#a0242b'],[100,'#6a1020']] }
 };
 
 let state = { pointsData:[], steps:[], stepIdx:0, param:'hujan', modelSel:'avg', selectedIdx:0, playing:false, timer:null, detailDayIdx:0, ensembleCache:{} };
@@ -1095,6 +1099,10 @@ function dailyTotalPrecipFor(pointIdx, date){
 }
 function paramValueForPoint(pointIdx, step){
   if(state.param==='hujan24') return dailyTotalPrecipFor(pointIdx, step.date);
+  if(state.param==='peluang'){
+    const pp = ENS_MULTI ? ensPooledAt(POINTS[pointIdx].id, step.time) : null;
+    return pp && pp.nm>=2 && pp.poe['1']!=null ? Math.round(pp.poe['1']*100) : null;
+  }
   return paramValue(readingFor(pointIdx, step));
 }
 function paramValue(reading){
@@ -1130,7 +1138,7 @@ function buildFieldCanvas(step){
       const val = wsum>0 ? vsum/wsum : def.stops[0][0];
       const c=interpColor(val, def.stops);
       const idx=(y*W+x)*4;
-      const isRain = (state.param==='hujan'||state.param==='hujan24');
+      const isRain = (state.param==='hujan'||state.param==='hujan24'||state.param==='peluang');
       const alpha = isRain ? Math.round(235 * Math.max(0, Math.min(1, val/def.stops[1][0]))) : 235;
       img.data[idx]=c.r; img.data[idx+1]=c.g; img.data[idx+2]=c.b; img.data[idx+3]=alpha;
     }
@@ -1351,6 +1359,10 @@ function fmtTimeLabel(step){
     return d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'short'}) + ' — akumulasi 24 jam (00:00–24:00 WITA)';
   }
   const base = d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'short'}) + ' — ' + String(step.hour).padStart(2,'0')+':00 WITA';
+  if(state.param==='peluang'){
+    const endHour = (step.hour+3)%24;
+    return base + ` (peluang hujan ≥1 mm s/d ${String(endHour).padStart(2,'0')}:00 — ensemble gabungan)`;
+  }
   if(state.param==='hujan'){
     const endHour = (step.hour+3)%24;
     return base + ` (akumulasi hujan s/d ${String(endHour).padStart(2,'0')}:00)`;
@@ -1369,7 +1381,16 @@ function fmtDateShort(dateStr){ const d=new Date(dateStr+'T00:00:00'); return d.
 
 function updateLegend(){
   const def = PARAM_DEF[state.param];
+  const ln = document.getElementById('legendEnsNote');
+  if(ln) ln.style.display = state.param==='peluang' ? 'block' : 'none';
   document.getElementById('legendTitle').textContent = def.label+' ('+def.unit+')';
+  if(!document.getElementById('legendEnsNote')){
+    const t = document.getElementById('legendTitle'), d = document.createElement('div');
+    d.id = 'legendEnsNote'; d.className = 'si-sub'; d.style.cssText = 'display:none;margin-top:4px;max-width:260px;line-height:1.4';
+    d.innerHTML = 'Persen = bagian dari ±170 skenario (ECMWF, AIFS, GEFS, ICON-EPS) yang hujan ≥1 mm dalam slot 3 jam itu. Belum dikalibrasi: model cenderung terlalu yakin & terlalu cepat (siang); hujan nyata sering 3–6 jam lebih lambat.';
+    (t.parentNode || document.body).appendChild(d);
+    d.style.display = state.param==='peluang' ? 'block' : 'none';
+  }
   // discrete evenly-spaced blocks (like a categorical met legend), not value-proportional —
   // proportional spacing washes out when values are skewed toward the low end (e.g. dry-season rain).
   const n = def.stops.length - 1;
@@ -2329,7 +2350,7 @@ function renderDetailTable(){
   const rowFmt = (step, modelKey) => {
     const r = modelReading(state.selectedIdx, step, modelKey);
     if(!r) return '—';
-    if(state.param==='hujan'||state.param==='hujan24') return (r.precip3??0).toFixed(1);
+    if(state.param==='hujan'||state.param==='hujan24'||state.param==='peluang') return (r.precip3??0).toFixed(1);
     if(state.param==='suhu') return r.temp.toFixed(1);
     if(state.param==='rh') return r.rh.toFixed(0);
     if(state.param==='angin') return degToCompass(r.dir)+' '+r.speed.toFixed(0);
@@ -2338,7 +2359,7 @@ function renderDetailTable(){
   const rowFmtAvg = (step) => {
     const r = ensembleReading(state.selectedIdx, step);
     if(!r) return '—';
-    if(state.param==='hujan'||state.param==='hujan24') return (r.precip3??0).toFixed(1);
+    if(state.param==='hujan'||state.param==='hujan24'||state.param==='peluang') return (r.precip3??0).toFixed(1);
     if(state.param==='suhu') return r.temp.toFixed(1);
     if(state.param==='rh') return r.rh.toFixed(0);
     if(state.param==='angin') return degToCompass(r.dir)+' '+r.speed.toFixed(0);
@@ -2350,7 +2371,7 @@ function renderDetailTable(){
       `<td class="avgcol"><b>${rowFmtAvg(s)}</b></td>` +
       `</tr>`;
   }).join('');
-  const unit = PARAM_DEF[state.param==='hujan24'?'hujan':state.param].unit;
+  const unit = PARAM_DEF[(state.param==='hujan24'||state.param==='peluang')?'hujan':state.param].unit;
 
   document.getElementById('detailTable').innerHTML = `
     <div class="param-head">Akumulasi hujan 24 jam (${fmtDateShort(date)}): ${totalsWithAvg}</div>
@@ -2440,7 +2461,7 @@ function renderEcmwfEns(){
     wrap.innerHTML = `<div style="padding:14px;font-size:12.5px;color:var(--text-dim);">Kelembapan tidak tersedia di ECMWF IFS ENS open-data. Untuk sebaran RH pakai GFS/ICON di tabel bawah.</div>`;
     return;
   }
-  const param = (state.param === 'hujan24') ? 'hujan' : state.param;
+  const param = (state.param === 'hujan24' || state.param === 'peluang') ? 'hujan' : state.param;
   const isRain = (param === 'hujan');
   const unit = PARAM_DEF[param].unit;
   const dates = [...new Set(state.steps.map(s=>s.date))];
@@ -2577,7 +2598,7 @@ function renderEnsMulti(){
   const dates = [...new Set(state.steps.map(s=>s.date))];
   const date = dates[state.detailDayIdx] || dates[0];
   const daySteps = state.steps.filter(s=>s.date===date);
-  const param = state.param==='hujan24' ? 'hujan' : state.param;
+  const param = (state.param==='hujan24' || state.param==='peluang') ? 'hujan' : state.param;
   wrap.style.display = 'block';
   if(param==='rh'){
     wrap.innerHTML = `<div style="padding:14px;font-size:12.5px;color:var(--text-dim);">Kelembapan tidak tersedia pada ensemble. Pilih parameter hujan / suhu / angin.</div>`;
@@ -2653,12 +2674,12 @@ function renderEnsembleTable(){
   const date = dates[state.detailDayIdx] || dates[0];
   const daySteps = state.steps.filter(s=>s.date===date);
 
-  const varMap = { hujan:'precipitation', hujan24:'precipitation', suhu:'temperature_2m', rh:'relative_humidity_2m', angin:'wind_speed_10m' };
+  const varMap = { hujan:'precipitation', hujan24:'precipitation', peluang:'precipitation', suhu:'temperature_2m', rh:'relative_humidity_2m', angin:'wind_speed_10m' };
   const varName = varMap[state.param];
-  const sumMode = (state.param==='hujan'||state.param==='hujan24');
+  const sumMode = (state.param==='hujan'||state.param==='hujan24'||state.param==='peluang');
   const decimals = sumMode ? 1 : (state.param==='rh' ? 0 : 1);
-  const unit = PARAM_DEF[state.param==='hujan24'?'hujan':state.param].unit;
-  const label = PARAM_DEF[state.param==='hujan24'?'hujan':state.param].label;
+  const unit = PARAM_DEF[(state.param==='hujan24'||state.param==='peluang')?'hujan':state.param].unit;
+  const label = PARAM_DEF[(state.param==='hujan24'||state.param==='peluang')?'hujan':state.param].label;
 
   const rows = daySteps.map(s=>{
     let hourIdxs = [];

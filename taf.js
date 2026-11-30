@@ -67,6 +67,35 @@ function ensPoe(ms){                              // peluang ≥1/5/10/20 mm per
   return p && p.nm>=2 && p.poe ? { p1:p.poe['1'], p5:p.poe['5'], p10:p.poe['10'], p20:p.poe['20'], slot:start } : null;
 }
 
+// Strip "Peluang ensemble di Bandara" per slot 3 jam selama masa berlaku TAF (gabungan ±170 skenario; ⚡ = potensi petir halaman)
+function ensStripHTML(start, hours){
+  if(typeof ensPooledAt !== 'function' || !window.ENS_MULTI) return '';
+  const bi = typeof STATION_POINTS!=='undefined' ? STATION_POINTS.findIndex(p=>p.id==='bandara') : -1;
+  const hidx = typeof buildHourIndex==='function' ? buildHourIndex() : null;
+  const cells = [];
+  for(let ms = start - (start % (3*H)); ms < start + hours*H; ms += 3*H){
+    const w = new Date(ms + 8*H), sh = w.getUTCHours();
+    if(sh % 3 !== 2) continue;                                 // slot WITA 02,05,…,23
+    const date = `${w.getUTCFullYear()}-${pad(w.getUTCMonth()+1)}-${pad(w.getUTCDate())}`;
+    const p = ensPooledAt('bandara', `${date}T${pad(sh)}:00`);
+    let ts = false;
+    if(bi>=0 && hidx && typeof slotAgg==='function'){ const a = slotAgg(bi, hidx, date, sh, 'ana'); ts = !!(a && a.tsPot); }
+    cells.push({ ms, sh, p, ts });
+  }
+  if(!cells.length) return '';
+  const col = v => v==null ? 'var(--text-faint)' : (v>=0.7 ? 'var(--bad)' : (v>=0.5 ? 'var(--warn)' : (v>=0.2 ? 'var(--text-dim)' : 'var(--text-faint)')));
+  const pc = v => v==null ? '—' : Math.round(v*100)+'%';
+  const head = cells.map(c=>`<th style="padding:2px 6px">${pad(new Date(c.ms).getUTCHours())}Z<br><span style="font-weight:400;color:var(--text-faint)">${pad(c.sh)} WITA</span></th>`).join('');
+  const row = (lab, f, tip) => `<tr><td style="text-align:left;padding:2px 6px" title="${tip}">${lab}</td>${cells.map(c=>{ const v = c.p ? f(c.p) : null; return `<td style="padding:2px 6px;color:${col(v)};${v!=null&&v>=0.5?'font-weight:700':''}">${pc(v)}</td>`; }).join('')}</tr>`;
+  return `<details open><summary style="cursor:pointer;font-size:12px;color:var(--text-dim)"><b>Peluang ensemble di Bandara</b> (±170 skenario: ECMWF, AIFS, GEFS, ICON-EPS) selama masa berlaku TAF</summary>`
+    + `<div class="produk-wrap"><table class="an-tbl" style="margin-top:4px;font-size:11.5px"><thead><tr><th style="text-align:left">slot 3 jam mulai</th>${head}</tr></thead><tbody>`
+    + row('Hujan ≥1 mm (RA)', p=>p.poe['1'], 'peluang hujan ≥1 mm dalam 3 jam')
+    + row('Hujan ≥5 mm (sedang)', p=>p.poe['5'], 'peluang hujan ≥5 mm dalam 3 jam — tanda hujan sedang/+RA')
+    + row('±3 jam (≥1 mm)', p=>p.poe1w, 'peluang hujan di slot ini atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam')
+    + `<tr><td style="text-align:left;padding:2px 6px" title="potensi petir: CAPE ECMWF & GFS ≥1000 J/kg + hujan model ≥2 mm/3 jam, siang–sore">⚡ potensi TS</td>${cells.map(c=>`<td style="padding:2px 6px">${c.ts?'⚡':''}</td>`).join('')}</tr>`
+    + `</tbody></table></div><div class="si-sub" style="color:var(--text-faint);line-height:1.5">Panduan: peluang ≥50% sepanjang beberapa slot → perubahan menetap (BECMG); peluang naik-turun / hanya 1–2 slot → TEMPO. Peluang belum dikalibrasi (cenderung terlalu tinggi & terlalu cepat; hujan nyata di Bima sering 3–6 jam lebih lambat). ⚡ ±separuhnya tanpa petir — tetap perlu radar/satelit/METAR.</div></details>`;
+}
+
 /* ---------------- keadaan per jam ---------------- */
 const roundVis = v => v>=9999 ? 9999 : (v<=800 ? Math.floor(v/50)*50 : (v<5000 ? Math.floor(v/100)*100 : (v<9999 ? Math.floor(v/1000)*1000 : 9999)));
 function layerFrom(cover, base){
@@ -512,6 +541,7 @@ function render(){
   $('tafNote').textContent = (saved && saved.text ? 'Menampilkan versi yang kamu edit (tombol "Susun ulang" untuk kembali ke otomatis). ' : '') + `Sumber: ${src ? (MODEL_LABEL[src]||src) : 'kesepakatan ' + AP.models.length + ' model'}. ` + res.notes.concat(climNotes).join(' ');
   updateChecks(hours);
   agree.innerHTML = agreementHTML(start, hours, opt, src);
+  if($('tafEns')) $('tafEns').innerHTML = ensStripHTML(start, hours);
   // catatan: dasar analisis atmosfer yang dipakai
   const atmEl = $('tafAtmNote');
   if(atmEl){
