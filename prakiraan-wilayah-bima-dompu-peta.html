@@ -1722,6 +1722,21 @@ function avgSlotMm(pi, hidx, dateStr, slotHour){
   }
   return n ? s : null;
 }
+// hujan slot terkoreksi pola jam: 0,5 × slot model + 0,5 × total harian model × porsi slot (pola teramati). null bila hari tak lengkap.
+const _dayTotMemo = new WeakMap();
+function polaSlotMm(pi, hidx, dateStr, slotHour, mm){
+  let memo = _dayTotMemo.get(hidx); if(!memo){ memo = new Map(); _dayTotMemo.set(hidx, memo); }
+  const key = pi + '|' + dateStr;
+  if(!memo.has(key)){
+    let tot = 0, ok = true;
+    PRODUK_SLOTS.forEach(s=>{ const v = avgSlotMm(pi, hidx, dateStr, s); if(v==null) ok = false; else tot += v; });
+    memo.set(key, ok ? tot : null);
+  }
+  const tot = memo.get(key), c = mm!=null ? mm : avgSlotMm(pi, hidx, dateStr, slotHour);
+  if(tot==null || c==null) return null;
+  const prof = MODEL_W.polaInfo().prof;
+  return 0.5*c + 0.5*tot*(prof[slotHour] || 0);
+}
 // rata² dihaluskan: 0,25 slot sebelumnya + 0,5 slot ini + 0,25 slot sesudahnya (slot tetangga yang kosong diganti slot ini)
 function smoothSlotMm(pi, hidx, dateStr, slotHour, mm){
   const c = mm!=null ? mm : avgSlotMm(pi, hidx, dateStr, slotHour); if(c==null) return null;
@@ -1750,8 +1765,15 @@ function consensusCat(pi, hidx, dateStr, slotHour, mm, mode){
   // 297 kejadian; pipeline/verify_atmos.py): CSI 0,322 -> 0,330 dan bias 1,65 -> 1,14 (aturan lama terlalu sering memprakirakan hujan).
   let wetOk = mode==='wet' ? (mm!=null && mm>=1.0) : (wet>=needWet || strong), mmCat = mm;
   // penghalusan waktu (bobot.js; sakelar di tab Verifikasi): keputusan hujan dari rata² 4 model yang dihaluskan antar slot
+  // KOREKSI POLA JAM HARIAN (bobot.js; semua lead): 50% hujan slot model + 50% total harian model × porsi slot pola teramati.
+  // Uji luar sampel 16–29 Nov 2026: CSI 0,390/0,369/0,359/0,353 vs 0,372/0,361/0,343/0,346 (aturan sebelumnya). Menggantikan cabang di bawah.
+  const pola = (window.MODEL_W && MODEL_W.polaEnabled()) ? polaSlotMm(pi, hidx, dateStr, slotHour, mm) : null;
+  if(pola!=null){
+    wetOk = pola >= MODEL_W.polaThr[mode||'neutral'] || strong;
+    mmCat = Math.max(mm||0, pola);
+  }
   // HANYA hari ini (H+0): uji 13 Okt–26 Nov (11 titik) — H+0 halus 0,342 vs suara 0,320; H+1..3 suara lebih baik (0,362/0,321/0,329 vs 0,317/0,315/0,311)
-  if(window.MODEL_W && MODEL_W.smoothEnabled() && MODEL_W.leadFor(dateStr)===0){
+  else if(window.MODEL_W && MODEL_W.smoothEnabled() && MODEL_W.leadFor(dateStr)===0){
     const sm = smoothSlotMm(pi, hidx, dateStr, slotHour, mm);
     wetOk = sm!=null && (sm >= MODEL_W.smoothThr[mode||'neutral'] || strong);
     if(sm!=null) mmCat = Math.max(mm||0, sm);
@@ -2057,7 +2079,8 @@ function renderProdukTable(){
     + (src && src.startsWith('ana:') ? `<br><b>${srcName}</b> = hasil <b>${srcName.split(' +')[0]} saja</b> yang disesuaikan dengan kondisi atmosfer hari itu: bila atmosfer menghambat hujan, kategori hujan model ini hanya dipakai bila hujannya ≥2 mm/3 jam dan peluang ensemble model yang sama ≥35% (atau ≥5 mm); bila mendukung, hujan ≥1 mm/3 jam dengan peluang ≥15% dinaikkan kategorinya. <sup style="color:var(--bad)">▲</sup> = dinaikkan, <sup style="color:var(--good)">▼</sup> = diturunkan dibanding model itu sendiri. ` : '')
     + (src==='ana' ? '<br><b>Hasil analisis</b> = kesepakatan 4 model yang <b>disesuaikan dengan kondisi atmosfer</b> hari itu: bila atmosfer menghambat hujan, kategori hujan hanya dipakai bila peluang ensemble ≥35% dan ≥2 model basah (atau rata² ≥5 mm); bila mendukung, syaratnya dilonggarkan (rata² 4 model ≥1 mm/3 jam dan peluang ≥15%). <sup style="color:var(--bad)">▲</sup> = dinaikkan, <sup style="color:var(--good)">▼</sup> = diturunkan dibanding kesepakatan biasa. Tanda <b style="color:var(--warn)">*</b> = model terbelah. ' : '')
     + ((src==='avg') ? '<br><b>Aturan kesepakatan:</b> kategori hujan dipakai bila ≥2 dari 4 model memprakirakan ≥1 mm/3 jam (atau rata² ≥3 mm) dan peluang ensemble gabungan ≥20%; selain itu ditampilkan sebagai kondisi awan (median 4 model). <br>Sel bertanda <b style="color:var(--warn)">*</b> = model terbelah (2–3 dari 4 model ≥1 mm/3 jam, atau 1 model ≥3 mm) — <b>klik sel</b> untuk lihat semua model + ensemble dan catat keputusan. Sel dengan <b>✎</b> = sudah dijustifikasi prakirawan. ' : '')
-    + ((src==='avg' || src==='ana') && window.MODEL_W && MODEL_W.smoothEnabled() ? '<br><b>Penghalusan waktu aktif (hari ini saja):</b> untuk hari ini keputusan hujan memakai rata² 4 model yang ikut menimbang slot sebelum &amp; sesudahnya (25%–50%–25%); hujan bila ≥1 mm/3 jam (atmosfer menghambat: ≥2 mm). Hujan yang hanya muncul sesaat di satu slot model tidak langsung ditulis hujan. Besok dan seterusnya memakai aturan ≥2 dari 4 model (lebih tepat untuk prakiraan lebih jauh). Atur di tab Verifikasi. ' : '')
+    + ((src==='avg' || src==='ana') && window.MODEL_W && MODEL_W.polaEnabled() ? `<br><b>Koreksi pola jam harian aktif:</b> model global cenderung menurunkan hujan terlalu cepat (pagi–siang); hujan tiap slot = 50% nilai model + 50% total hujan harian model yang dibagi menurut pola jam hujan teramati (${MODEL_W.polaInfo().src}: ` + PRODUK_SLOTS.map(s=>`${String(s).padStart(2,'0')}.00 ${Math.round(MODEL_W.polaInfo().prof[s]*100)}%`).join(' · ') + `). Hujan bila ≥1 mm/3 jam (atmosfer menghambat: ≥2 mm). Atur di tab Verifikasi. ` : '')
+    + ((src==='avg' || src==='ana') && window.MODEL_W && !MODEL_W.polaEnabled() && MODEL_W.smoothEnabled() ? '<br><b>Penghalusan waktu aktif (hari ini saja):</b> untuk hari ini keputusan hujan memakai rata² 4 model yang ikut menimbang slot sebelum &amp; sesudahnya (25%–50%–25%); hujan bila ≥1 mm/3 jam (atmosfer menghambat: ≥2 mm). Hujan yang hanya muncul sesaat di satu slot model tidak langsung ditulis hujan. Besok dan seterusnya memakai aturan ≥2 dari 4 model (lebih tepat untuk prakiraan lebih jauh). Atur di tab Verifikasi. ' : '')
     + ((src==='avg' || src==='ana') && window.MODEL_W ? (()=>{ const I = MODEL_W.info(MODEL_W.leadFor(date)), on = MODEL_W.enabled();
         return '<br><b>Bobot model:</b> ' + (!on ? 'dimatikan (semua model sama).' : I.active
           ? `rata² curah hujan dibobot kinerja ${MODEL_W.winDays} hari terakhir (suara model tetap sama) — ` + MODEL_W.keys.map(k=>`${MODELS.find(m=>m.key===k).label} ×${I.w[k].toFixed(2)}`).join(', ') + '. Atur di tab Verifikasi.'

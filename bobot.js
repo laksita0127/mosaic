@@ -214,6 +214,42 @@ function diurRolling(i, lead){
   if(!(key in drc)){ const to = d*8 - (lead+1)*8; drc[key] = diurFactors(to - DIUR_DAYS*8, to, lead).f; }
   return drc[key];
 }
+/* ---------- 5) KOREKSI POLA JAM HARIAN ----------
+   Model global (±25 km) memicu hujan konvektif terlalu cepat (pagi–siang) & menyebar hujan ringan; hujan nyata di Bima–Dompu
+   terpusat siang–sore. Koreksi: hujan slot = 50% nilai model + 50% (total hujan harian model × porsi slot itu dalam POLA TERAMATI).
+   Pola teramati = porsi hujan CMORPH per slot WITA, 30 hari terakhir di 11 titik verifikasi (ikut musim); data kurang -> pola cadangan.
+   Uji di luar sampel (16–29 Nov 2026, 11 titik, ambang >=1 mm/3 jam): CSI hari ini/besok/lusa/H+3 = 0,390/0,369/0,359/0,353
+   vs aturan sebelumnya 0,372/0,361/0,343/0,346; bias turun ke 1,14–1,25. Menggantikan penghalusan waktu & suara >=2 model. */
+const POLA_FALLBACK = {2:0.012, 5:0.002, 8:0.048, 11:0.372, 14:0.378, 17:0.144, 20:0.033, 23:0.011};   // CMORPH 13 Okt–29 Nov 2026
+const POLA_DAYS = 30, POLA_MIN_MM = 150, LSP = 'mosaic.koreksiPolaJam';
+let onPola = (()=>{ try{ return localStorage.getItem(LSP) !== '0'; }catch(e){ return true; } })();
+function polaRange(from, to){
+  const v = V(); if(!v) return null;
+  const acc = Object.fromEntries(SLOTS.map(s=>[s,0])); let tot = 0;
+  v.pts.forEach(p=>{ const o = v.obs[p.id]; for(let i=Math.max(0,from); i<Math.min(to, v.n); i++){ if(o[i]==null) continue; acc[slotOfWin(i)] += o[i]; tot += o[i]; } });
+  if(tot < POLA_MIN_MM) return null;
+  return Object.fromEntries(SLOTS.map(s=>[s, acc[s]/tot]));
+}
+let polaCache = null;
+function polaInfo(){
+  if(polaCache) return polaCache;
+  const v = V(); let prof = null, src = 'cadangan (13 Okt–29 Nov 2026)';
+  if(v && v.obs){
+    const last = lastObsIdx();
+    if(last >= 0 && (Date.now() - (startMs() + last*H3))/86400e3 <= STALE_DAYS){
+      prof = polaRange(last + 1 - POLA_DAYS*8, last + 1); if(prof) src = `CMORPH ${POLA_DAYS} hari terakhir`;
+    }
+  }
+  return (polaCache = { prof: prof || POLA_FALLBACK, src });
+}
+// pola "jujur" untuk uji di tab Verifikasi: hanya pengamatan sebelum hari prakiraan dibuat
+const prc = {};
+function polaRolling(i, lead){
+  const d = Math.floor(i/8), key = d+':'+lead;
+  if(!(key in prc)){ const to = d*8 - (lead+1)*8; prc[key] = polaRange(to - POLA_DAYS*8, to) || POLA_FALLBACK; }
+  return prc[key];
+}
+
 /* ---------- 4) PENGHALUSAN WAKTU ----------
    Keputusan hujan pada kesepakatan / Hasil analisis memakai rata² 4 model yang dihaluskan: 0,25 slot sebelumnya + 0,5 slot itu
    + 0,25 slot sesudahnya, ambang >=1 mm (netral & atmosfer mendukung), >=2 mm (menghambat). Uji 13 Okt–26 Nov 2026
@@ -226,6 +262,8 @@ let onSmooth = (()=>{ try{ return localStorage.getItem(LSS) !== '0'; }catch(e){ 
 const SMOOTH_THR = { neutral:1.0, wet:1.0, dry:2.0 };
 
 window.MODEL_W = {
+  polaEnabled: () => onPola, setPolaEnabled(b){ onPola = !!b; try{ localStorage.setItem(LSP, onPola?'1':'0'); }catch(e){} },
+  polaInfo, polaRolling, polaThr: { neutral:1.0, wet:1.0, dry:2.0 },
   smoothEnabled: () => onSmooth, setSmoothEnabled(b){ onSmooth = !!b; try{ localStorage.setItem(LSS, onSmooth?'1':'0'); }catch(e){} },
   smoothThr: SMOOTH_THR,
   keys: KEYS, param: PARAM, winDays: WIN_DAYS, calDays: CAL_DAYS, diurDays: DIUR_DAYS, slots: SLOTS, bins: PB,
