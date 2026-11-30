@@ -32,6 +32,9 @@ jobs:
       - name: SYNOP Bima (WMO 97270) dari Ogimet
         continue-on-error: true          # Ogimet gangguan -> verifikasi CMORPH tetap jalan
         run: python pipeline/ingest_synop.py
+      - name: Koreksi bias suhu/RH/angin dari SYNOP Bima
+        continue-on-error: true
+        run: python pipeline/bias_synop.py
       - name: Run
         env:
           OPENMETEO_API_KEY: ${{ secrets.OPENMETEO_API_KEY }}
@@ -45,4 +48,4 @@ jobs:
       - name: Terbitkan ke cabang site (tanpa menambah riwayat git)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash pipeline/publish_site.sh "verifikasi" verifikasi.js verif_obs.json verif_fc.json $(ls synop.js synop_9*.json 2>/dev/null)
+        run: bash pipeline/publish_site.sh "verifikasi" verifikasi.js verif_obs.json verif_fc.json $(ls synop.js synop_bias.js synop_9*.json 2>/dev/null)

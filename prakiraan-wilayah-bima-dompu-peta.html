@@ -587,6 +587,7 @@
         <div class="produk-wrap" id="vfTable"></div>
         <div class="produk-wrap" id="vfSlots" style="margin-top:10px"></div>
         <div id="vfDiur" style="margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)"></div>
+        <div id="vfSynop" style="margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)"></div>
         <div id="vfEns" style="margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)"></div>
         <div id="vfArc" style="margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius)"></div>
         <div id="vfChart" style="margin-top:10px"></div>
@@ -644,6 +645,7 @@
 <!-- Analisis harian (dinamika atmosfer, kelembapan lapisan, narasi) -->
 <script src="dinamika.js" onerror="window.__dinamikaMissing=true;"></script>
 <script src="det_data.js" onerror="window.__detMissing=true;"></script>
+<script src="synop_bias.js" onerror="window.__sbMissing=true;"></script>
 <script src="waves.js" onerror="window.__wavesMissing=true;"></script>
 <script src="sinoptik.js" onerror="window.__sinoptikMissing=true;"></script>
 <script src="windy.js"></script>
@@ -964,6 +966,24 @@ function interpColor(value, stops){
 // Data model deterministik: dibaca dari det_data.js (dibuat pipeline GitHub, 4x/hari) -> TIDAK memanggil Open-Meteo dari browser
 // (batas laju gratis per IP). Kalau berkas tak ada / usang / titik kurang -> kembali ke panggilan langsung seperti semula.
 function detTodayWita(){ return new Date(Date.now()+8*3600e3).toISOString().slice(0,10); }
+// ---- KOREKSI BIAS SUHU/RH/ANGIN dari SYNOP Bima (pipeline/bias_synop.py -> synop_bias.js) ----
+// bias = model − pengamatan per model & jam WITA (30 hari terakhir). Hanya titik dekat stasiun (SYNOP_BIAS.points). Uji luar sampel
+// 9–29 Nov 2026 (rata² 4 model): MAE suhu 1,11 -> 0,81 °C, RH 6,1 -> 4,6 %, angin 5,6 -> 3,7 km/jam.
+const SB_KEY = 'mosaic.koreksiSynop';
+function sbEnabled(){ try{ return localStorage.getItem(SB_KEY) !== '0'; }catch(e){ return true; } }
+function sbSetEnabled(b){ try{ localStorage.setItem(SB_KEY, b ? '1' : '0'); }catch(e){} }
+function sbActive(){
+  const B = window.SYNOP_BIAS; if(!B || !B.models || !sbEnabled()) return null;
+  const age = (Date.now() - Date.parse(B.generated.replace('Z',':00Z').replace(/:00:00Z$/,':00Z')))/86400e3;
+  return (isNaN(age) || age <= 10) ? B : null;                 // data koreksi lebih dari 10 hari -> tidak dipakai
+}
+function sbBias(param, hourWita){
+  const B = sbActive(); if(!B || !B.models[param]) return null;
+  const b = B.models[param], h = ((hourWita % 24) + 24) % 24;
+  return { T: b.T[h], RH: b.RH[h], W: b.W[h] };
+}
+const sbApplies = pid => { const B = sbActive(); return !!(B && B.points && B.points.includes(pid)); };
+window.sbBias = sbBias; window.sbActive = sbActive; window.sbEnabled = sbEnabled; window.sbSetEnabled = sbSetEnabled;
 function detEntries(){
   const D = window.DET_DATA;
   if(!D || !D.points || !D.time) return null;
@@ -975,7 +995,7 @@ function detEntries(){
     const src = D.points[p.id]; if(!src) return null;
     const hourly = { time: D.time.slice(start) };
     for(const k in src) hourly[k] = src[k].slice(start);
-    out.push({ point:p, hours:parseResponse({ hourly }) });
+    out.push({ point:p, hours:parseResponse({ hourly }, p) });
   }
   state.detSource = { generated: D.generated };
   return out;
@@ -994,14 +1014,14 @@ async function fetchAll(forceLive){
   if(!res.ok) throw new Error('HTTP '+res.status);
   const json = await res.json();
   const arr = Array.isArray(json) ? json : [json];
-  return arr.map((entry,i)=>({ point:POINTS[i], hours:parseResponse(entry) }));
+  return arr.map((entry,i)=>({ point:POINTS[i], hours:parseResponse(entry, POINTS[i]) }));
 }
-function parseResponse(json){
-  const time = json.hourly.time;
+function parseResponse(json, point){
+  const time = json.hourly.time, corr = point && sbApplies(point.id);
   return time.map((t,i)=>{
     const rec = { time:t, hour:parseInt(t.slice(11,13),10), date:t.slice(0,10) };
     MODELS.forEach(m=>{
-      rec[m.key] = {
+      const r = rec[m.key] = {
         temp: json.hourly['temperature_2m_'+m.param]?.[i],
         rh: json.hourly['relative_humidity_2m_'+m.param]?.[i],
         precip: json.hourly['precipitation_'+m.param]?.[i],
@@ -1010,6 +1030,14 @@ function parseResponse(json){
         dir: json.hourly['wind_direction_10m_'+m.param]?.[i],
         cape: json.hourly['cape_'+m.param]?.[i]
       };
+      if(corr){                                   // koreksi bias SYNOP (jam data = WITA)
+        const b = sbBias(m.param, rec.hour);
+        if(b){
+          if(r.temp!=null) r.temp = r.temp - b.T;
+          if(r.rh!=null) r.rh = Math.max(0, Math.min(100, r.rh - b.RH));
+          if(r.speed!=null) r.speed = Math.max(0, r.speed - b.W);
+        }
+      }
     });
     return rec;
   });
@@ -1363,7 +1391,7 @@ function updateLegend(){
 function rainCat3h(mm){
   if(mm==null)      return { txt:'—', cls:'c-neutral' };
   if(mm < 0.5)      return { txt:'Tanpa hujan', cls:'c-neutral' };
-  if(mm < 3)        return { txt:'Hujan ringan', cls:'c-good' };
+  if(mm < 5)        return { txt:'Hujan ringan', cls:'c-good' };       // sama dengan RAIN_THR tabel produk
   if(mm < 10)       return { txt:'Hujan sedang', cls:'c-warn' };
   if(mm < 20)       return { txt:'Hujan lebat', cls:'c-bad' };
   return { txt:'Hujan sangat lebat', cls:'c-bad' };
@@ -1474,10 +1502,11 @@ const WX_CATS = {
   hujanringan:    {txt:'Hujan Ringan',      rank:4, cls:'wx-3'},
   hujansedang:    {txt:'Hujan Sedang',      rank:5, cls:'wx-4'},
   hujanlebat:     {txt:'Hujan Lebat',       rank:6, cls:'wx-5'},
+  hujansangatlebat:{txt:'Hujan Sangat Lebat', rank:6, cls:'wx-5'},
   hujanpetir:     {txt:'Hujan Petir',       rank:7, cls:'wx-5'},
   hujanlebatpetir:{txt:'Hujan Lebat+Petir', rank:7, cls:'wx-5'},
 };
-const WX_LEGEND = 'Cerah · Cerah Berawan · Berawan · Berawan Tebal · Hujan Ringan · Hujan Sedang · Hujan Lebat · Hujan Petir · Hujan Lebat+Petir';
+const WX_LEGEND = 'Cerah · Cerah Berawan · Berawan · Berawan Tebal · Hujan Ringan (0,5–5 mm/3 jam) · Hujan Sedang (5–10) · Hujan Lebat (10–20) · Hujan Sangat Lebat (≥20) · Hujan Petir · Hujan Lebat+Petir — ambang = kriteria intensitas per jam BMKG diterapkan pada total 3 jam (bukan kriteria 24 jam)';
 function wxFromCode(c){
   if(c==null) return null;
   if(c===0) return WX_CATS.cerah;
@@ -1491,11 +1520,16 @@ function wxFromCode(c){
   if(c>=95) return WX_CATS.hujanlebatpetir;
   return WX_CATS.berawan;
 }
+// Kategori hujan dari JUMLAH HUJAN DALAM SLOT 3 JAM, memakai ambang INTENSITAS PER JAM BMKG (ringan 1–5, sedang 5–10, lebat 10–20,
+// sangat lebat >20 mm/jam): hujan konvektif di Bima umumnya turun < 1 jam, sehingga total 3 jam ≈ intensitas jam terderasnya.
+// (BUKAN kriteria 24 jam.) Sebelum 2026-11-30: ringan <10, sedang 10–20, lebat >=20 mm/3 jam.
+const RAIN_THR = { ringan:0.5, sedang:5, lebat:10, sangatlebat:20 };
 function wxFromPrecip3(mm){
-  if(mm==null || mm<0.5) return null;
-  if(mm<10) return WX_CATS.hujanringan;
-  if(mm<20) return WX_CATS.hujansedang;
-  return WX_CATS.hujanlebat;
+  if(mm==null || mm<RAIN_THR.ringan) return null;
+  if(mm<RAIN_THR.sedang) return WX_CATS.hujanringan;
+  if(mm<RAIN_THR.lebat) return WX_CATS.hujansedang;
+  if(mm<RAIN_THR.sangatlebat) return WX_CATS.hujanlebat;
+  return WX_CATS.hujansangatlebat;
 }
 function worseCode(c1,c2){
   const r = c => c!=null ? (wxFromCode(c)||{rank:-1}).rank : -1;
@@ -1781,7 +1815,7 @@ function consensusCat(pi, hidx, dateStr, slotHour, mm, mode){
   if(wetOk && (poe1==null || poe1>=poeMin || strong)){
     let cat = wxFromPrecip3(mmCat);
     if(cat){
-      if(ts>=(mode==='wet'?1:2) && mmCat>=(mode==='wet'?3:5)) cat = WX_CATS.hujanlebatpetir;
+      if(ts>=(mode==='wet'?1:2) && mmCat>=(mode==='wet'?3:5)) cat = withThunder(cat);   // kode petir model (GFS) -> Hujan Petir / Lebat+Petir sesuai intensitas
       return cat;
     }
   }
@@ -2087,6 +2121,7 @@ function renderProdukTable(){
           : `bobot sama (${I.reason}).`) + ' '; })() : '')
     + (src==='pens' ? `<br><b>Peluang ensemble</b> = dari ±170 skenario 4 model ensemble (ECMWF, AIFS, GEFS, ICON-EPS; bobot sama per model). Angka di bawah kategori = <b>peluang hujan ≥1 mm dalam slot 3 jam itu</b>; kotak ditulis hujan bila peluang ≥${Math.round(PENS_THR*100)}%, intensitas dari skenario tengah. <b>▸</b> = slot pertama hujan (perkiraan <b>mulai hujan</b>). "(±3j xx%)" = peluang hujan terjadi di slot itu atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam. Ambang ${Math.round(PENS_THR*100)}% bersifat sementara sampai arsip ensemble cukup untuk diuji. Hari tanpa data ensemble memakai Hasil analisis. Salin TSV tetap tanpa persen (format produk). ` : '')
     + (src==='ens' ? '<br>ECMWF ENS: RH tidak tersedia; kalau data ENS terakhir belum sinkron gridnya, jam bisa geser ±1. ' : '')
+    + (sbActive() ? `<br><b>Suhu, RH, angin</b> Bandara, Kota Bima, Palibelo, Woha, Bolo <b>dikoreksi dengan pengamatan SYNOP Bima</b> (bias per model & jam, ${window.SYNOP_BIAS.period[0]}–${window.SYNOP_BIAS.period[1]}): model terlalu lemah untuk angin laut siang–sore & terlalu dingin malam hari. Atur di tab Verifikasi. ` : '')
     + `<br><b>⚡</b> = potensi petir siang–sore (CAPE ECMWF & GFS ≥${TS_CAPE} J/kg + hujan model ≥${TS_MM} mm/3 jam; ±separuh tanda tanpa petir) — penanda, bukan kategori; tidak ikut Salin TSV/Cetak.`
     + `<br><b>Legenda cuaca:</b> ${WX_LEGEND}. Dari curah hujan 3-jam + kode cuaca model. <b>Bukan produk resmi BMKG</b> — alat bantu keputusan.`;
 

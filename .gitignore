@@ -22,3 +22,4 @@ analisis_archive.json
 node_modules/
 synop_9*.json
 synop.js
+synop_bias.js

@@ -102,6 +102,7 @@ function render(){
   renderWeights(opts.lead);
   renderEns(rows, opts);
   renderArc(rows, opts);
+  renderSynop();
   renderDiur(sc, opts);
   // ---- tabel ----
   const best = k => { const arr = srcs.map(s=>sc[s][k]).filter(x=>x!=null); return arr.length ? arr : [0]; };
@@ -237,6 +238,22 @@ function renderDiur(sc, opts){
   $('vfDiurOn').onchange = e => { mw.setDiurEnabled(e.target.checked); refreshApp(); render(); };
   $('vfSmOn').onchange = e => { mw.setSmoothEnabled(e.target.checked); refreshApp(); render(); };
   $('vfPolaOn').onchange = e => { mw.setPolaEnabled(e.target.checked); refreshApp(); render(); };
+}
+// ---- koreksi bias SYNOP (suhu, RH, angin) ----
+function renderSynop(){
+  const el = $('vfSynop'); if(!el) return;
+  const B = window.SYNOP_BIAS;
+  if(!B){ el.innerHTML = '<b>Koreksi bias SYNOP</b>: data (synop_bias.js) belum tersedia — dibuat workflow "Update verifikasi".'; return; }
+  const on = window.sbEnabled ? window.sbEnabled() : true, act = window.sbActive && window.sbActive();
+  const H = [2,5,8,11,14,17,20,23], P = { ecmwf_ifs025:'ECMWF', gfs_seamless:'GFS', jma_gsm:'JMA', ecmwf_aifs025_single:'AIFS' };
+  const tbl = (v, lab, unit) => `<table class="an-tbl" style="margin-top:4px"><thead><tr><th style="text-align:left">${lab}</th>${H.map(h=>`<th>${pad(h)}.00</th>`).join('')}</tr></thead><tbody>`
+    + Object.keys(P).filter(k=>B.models[k]).map(k=>`<tr><td style="text-align:left">${P[k]}</td>${H.map(h=>{ const b = B.models[k][v][h]; const c = Math.abs(b) < (v==='T'?0.3:(v==='RH'?2:1.5)) ? 'color:var(--text-faint)' : (b<0 ? 'color:#2f6fb0' : 'color:#b0402f'); return `<td style="${c}">${b>0?'+':''}${b.toFixed(1)}</td>`; }).join('')}</tr>`).join('')
+    + `</tbody></table><div class="si-sub" style="color:var(--text-faint)">${unit}; biru = model terlalu rendah, merah = terlalu tinggi.</div>`;
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><div><b>Koreksi bias suhu, RH & angin dari SYNOP Bima</b>: ${!on ? '<b style="color:var(--warn)">dimatikan</b>' : (act ? '<b style="color:var(--good)">aktif</b>' : '<b>tidak aktif</b> (data koreksi lama)')} — periode ${B.period[0]} s/d ${B.period[1]}; berlaku untuk ${B.points.length} titik dekat stasiun (Bandara, Kota Bima, Palibelo, Woha, Bolo) & TAF.</div>`
+    + `<label class="chk"><input type="checkbox" id="vfSbOn" ${on?'checked':''}> pakai</label></div>`
+    + `<div class="si-sub" style="margin-top:4px">Uji luar sampel 9–29 Nov 2026 (rata² 4 model): kesalahan suhu 1,11 → <b>0,81 °C</b>, RH 6,1 → <b>4,6 %</b>, angin 5,6 → <b>3,7 km/jam</b>.</div>`
+    + `<details style="margin-top:4px"><summary class="si-sub" style="cursor:pointer">Tabel bias (model − pengamatan) per jam WITA</summary>${tbl('T','Suhu','°C')}${tbl('W','Angin','km/jam')}${tbl('RH','RH','%')}</details>`;
+  $('vfSbOn').onchange = e => { if(window.sbSetEnabled) window.sbSetEnabled(e.target.checked); alert('Koreksi SYNOP ' + (e.target.checked ? 'dinyalakan' : 'dimatikan') + '. Halaman dimuat ulang supaya semua tabel memakai pengaturan baru.'); location.reload(); };
 }
 function refreshApp(){ try{ if(typeof window.renderProdukTable==='function') window.renderProdukTable(); if(typeof window.render==='function') window.render(); }catch(e){ console.warn(e); } }
 function init(){

@@ -36,7 +36,13 @@ function loadAirport(){
   const idx = new Map(); t.forEach((v,i)=>idx.set(v,i));
   return { t, idx, h:D.hourly, models: window.DET_DATA.models };
 }
-const col = (v, m, i) => { const a = AP.h[`${v}_${m}`]; return a ? a[i] : null; };
+// koreksi bias SYNOP Bima (synop_bias.js) untuk suhu, RH, kecepatan angin (km/jam) — jam WITA dari waktu data
+const SB_VAR = { temperature_2m:'T', relative_humidity_2m:'RH', wind_speed_10m:'W' };
+const col = (v, m, i) => {
+  const a = AP.h[`${v}_${m}`]; if(!a) return null; const x = a[i]; if(x==null) return x;
+  if(SB_VAR[v] && window.sbBias){ const b = window.sbBias(m, new Date(AP.t[i] + 8*H).getUTCHours()); if(b){ const c = x - b[SB_VAR[v]]; return v==='relative_humidity_2m' ? Math.max(0, Math.min(100, c)) : (v==='wind_speed_10m' ? Math.max(0, c) : c); } }
+  return x;
+};
 const meanVar = (v, i) => avg(ACT().map(m=>col(v,m,i)));
 function windAt(i){                               // vektor rata² model (kt), hembusan
   let sx=0, sy=0, n=0, s=0;
