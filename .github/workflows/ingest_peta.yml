@@ -1,0 +1,44 @@
+name: Arsip peta analisis (7 hari)
+
+# Unduh peta & indeks harian (SST, anomali SST, OLR, SOI, Niño 3.4, MJO) -> peta/<tanggal>/ + peta_arsip.js di cabang site.
+# Hanya 7 hari terakhir yang disimpan. Tiga jadwal: yang berikutnya menimpa/melengkapi hari yang sama.
+on:
+  schedule:
+    - cron: "23 19 * * *"      # 03:23 WITA — sebelum analisis pagi
+    - cron: "47 23 * * *"      # 07:47 WITA — cadangan
+    - cron: "23 7 * * *"       # 15:23 WITA
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: peta
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Gagal mengambil cabang site harus menghentikan job: tanpa arsip lama, penerbitan akan menghapus 6 hari sebelumnya.
+      - name: Pulihkan arsip sebelumnya
+        run: |
+          set -eo pipefail
+          git fetch --depth 1 origin site
+          for p in peta peta_arsip.js; do
+            if git cat-file -e "FETCH_HEAD:$p" 2>/dev/null; then git archive FETCH_HEAD "$p" | tar -x; fi
+          done
+
+      - name: Unduh peta & indeks
+        run: python pipeline/ingest_peta.py
+
+      - name: Terbitkan ke cabang site (tanpa menambah riwayat git)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash pipeline/publish_site.sh "arsip peta" peta_arsip.js =peta

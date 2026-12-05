@@ -23,4 +23,7 @@ node_modules/
 synop_9*.json
 synop.js
 synop_bias.js
+peta/
+peta_arsip.js
+peta.tar
 pipeline/verify_tetangga_cache.json

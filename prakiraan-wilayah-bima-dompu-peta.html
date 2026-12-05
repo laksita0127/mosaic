@@ -206,6 +206,7 @@
   #sectionNav a.on{background:var(--accent);border-color:var(--accent);color:#fff;}
   section, .map-panel, #anSyn, #anWave, #anRain{scroll-margin-top:56px;}
   [data-tab][hidden]{display:none !important;}
+  #paImg:not([hidden]){display:block;}
   /* kartu yang bisa dilipat */
   .an-card.fold > h4{cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;gap:8px;}
   .an-card.fold > h4::after{content:"▾";font-size:12px;color:var(--text-faint);}
@@ -346,7 +347,7 @@
 
     <nav id="sectionNav" aria-label="Bagian halaman" role="tablist">
       <a href="#peta" data-go="peta" role="tab">Peta &amp; titik</a><a href="#analisis" data-go="analisis" role="tab">Analisis harian</a><a href="#taf" data-go="taf" role="tab">TAF WADB</a>
-      <a href="#produk" data-go="produk" role="tab">Tabel produk</a><a href="#verifikasi" data-go="verifikasi" role="tab">Verifikasi</a>
+      <a href="#produk" data-go="produk" role="tab">Tabel produk</a><a href="#arsip" data-go="arsip" role="tab">Peta analisis</a><a href="#verifikasi" data-go="verifikasi" role="tab">Verifikasi</a>
     </nav>
     <div class="run-info" id="runInfo"></div>
     <div id="ensStaleBanner" class="stale-banner" hidden></div>
@@ -393,6 +394,32 @@
 
       </aside>
     </div>
+
+    <section id="petaArsipSection" data-tab="arsip">
+      <div class="sec-title">Peta analisis cuaca ekstrem — arsip 7 hari terakhir</div>
+      <div class="produk-controls">
+        <div class="field"><label>Peta</label><select id="paMap"></select></div>
+        <div class="field"><label>Tanggal arsip</label><select id="paDay"></select></div>
+        <button class="produk-btn" id="paPrev" type="button">◀ Sebelumnya</button>
+        <button class="produk-btn" id="paNext" type="button">Berikutnya ▶</button>
+        <button class="produk-btn" id="paPlay" type="button">▶ Putar</button>
+        <a class="produk-btn" id="paDl" style="text-decoration:none">Unduh gambar</a>
+      </div>
+      <div class="an-card" style="margin-bottom:14px">
+        <div id="paInfo" style="font-size:12.5px;line-height:1.6;margin-bottom:8px"></div>
+        <img id="paImg" alt="" style="width:100%;max-width:1200px;height:auto;margin:0 auto;background:#fff" hidden>
+      </div>
+      <div class="an-card" style="margin-bottom:14px">
+        <h4>Indeks skala besar</h4>
+        <div style="overflow-x:auto"><table class="an-tbl" id="paIdx"></table></div>
+        <div class="dim" style="font-size:12px;margin-top:6px;line-height:1.6">Niño 3.4 di sini = anomali SST mingguan NOAA, <b>bukan</b> Niño 3.4 relatif BoM (angkanya bisa berbeda cukup jauh). MJO = ROMI berbasis OLR, bukan RMM BoM.</div>
+      </div>
+      <div class="an-card" style="margin-bottom:14px">
+        <h4>Dibuka manual (belum diunduh otomatis)</h4>
+        <ul id="paLinks" style="margin:0 0 8px;padding-left:18px;line-height:1.9;font-size:13px"></ul>
+        <div class="dim" style="font-size:12px;line-height:1.6">Per 5 Des 2026 situs web-meteo BMKG menampilkan "Halaman Dinonaktifkan", dan BoM melarang pengambilan otomatis. Peta SST di atas memakai NOAA sebagai pengganti.</div>
+      </div>
+    </section>
 
     <section id="analisisSection" data-tab="analisis">
       <div class="sec-title">Analisis harian — Kota Bima · Kab. Bima · Kab. Dompu</div>
@@ -663,6 +690,9 @@
 <script src="bobot.js"></script>
 <script src="taf.js"></script>
 <script src="verif_ui.js"></script>
+<!-- Arsip 7 hari peta analisis — pipeline/ingest_peta.py -->
+<script src="peta_arsip.js" onerror="window.__petaArsipMissing=true;"></script>
+<script src="peta_ui.js"></script>
 
 <script>
 const STATION_POINTS = [

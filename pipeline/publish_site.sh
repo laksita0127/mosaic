@@ -5,7 +5,7 @@
 # aman bila dua workflow menerbitkan bersamaan -> yang kalah mengulang). Dengan begini data yang diperbarui berkali-kali per
 # hari (ensemble, sinoptik, deterministik, …) tidak membuat repo membengkak. Cabang `main` hanya berisi kode.
 #
-#   bash pipeline/publish_site.sh "<label>" berkas1 [berkas2 …]     (path relatif terhadap root repo)
+#   bash pipeline/publish_site.sh "<label>" berkas1 [berkas2 …]     (path relatif terhadap root repo; "=folder" = cerminkan)
 #   bash pipeline/publish_site.sh --restore berkas1 [berkas2 …]     (ambil versi terbaru dari `site` ke working dir; abaikan bila tak ada)
 set -uo pipefail
 
@@ -33,6 +33,11 @@ for i in 1 2 3 4 5 6; do
   rm -rf "$WORK/s"
   git clone --quiet --depth 1 --branch site "$URL" "$WORK/s" || { echo "gagal clone cabang site"; sleep $((5 * i)); continue; }
   for f in "$@"; do
+    if [ "${f#=}" != "$f" ]; then              # "=folder": samakan persis (berkas yang sudah dihapus ikut hilang dari site)
+      f="${f#=}"
+      [ -d "$f" ] || continue
+      rm -rf "$WORK/s/$f"
+    fi
     if [ -d "$f" ]; then
       mkdir -p "$WORK/s/$f"
       cp -r "$f/." "$WORK/s/$f/"
