@@ -10,7 +10,7 @@ Sumber (publik, tanpa kunci, hanya Python standar):
   SST & anomali SST harian : NOAA Coral Reef Watch, wilayah Coral Triangle (pengganti sementara peta BMKG)
   SOI, Niño 3.4 relatif, IOD, MJO RMM : BoM lewat FTP anonim resminya (ingest_climate.py); cadangan:
                              LongPaddock (SOI 30 hari), NOAA CPC (Niño 3.4 biasa), NOAA PSL ROMI (MJO)
-Peta model (RH, angin 925, isobar, indeks labilitas) dibuat ingest_peta_model.py, yang menambah ke arsip yang sama.
+Peta model (RH, angin 925, isobar, indeks labilitas; analisis & prakiraan) dibuat ingest_peta_model.py, yang menambah ke arsip yang sama.
 
     python pipeline/ingest_peta.py
 """
@@ -44,10 +44,11 @@ MAPS = [
 ]
 
 
-# peta buatan MOSAIC dari ECMWF (ingest_peta_model.py); tiap id punya berkas untuk jam 00 dan 12 UTC
-ECMWF_SRC = "MOSAIC dari ECMWF IFS (open data)"
+# peta dari model ECMWF (ingest_peta_model.py); tiap id punya berkas per run 00/12 UTC dan per langkah (0 = analisis)
+LEADS = [0, 24, 48, 72]
+ECMWF_SRC = "ECMWF IFS (open data), diolah MOSAIC"
 ECMWF_URL = "https://www.ecmwf.int/en/forecasts/datasets/open-data"
-MODEL_MAPS = [{"id": i, "label": lab, "src": ECMWF_SRC, "url": ECMWF_URL, "runs": ["00", "12"]} for i, lab in (
+MODEL_MAPS = [{"id": i, "label": lab, "src": ECMWF_SRC, "url": ECMWF_URL, "runs": ["00", "12"], "leads": LEADS} for i, lab in (
     ("isobar", "Isobar (tekanan permukaan laut)"),
     ("angin925", "Streamline angin 925 hPa (gradien)"),
     ("rh850", "Kelembapan relatif 850 hPa"),

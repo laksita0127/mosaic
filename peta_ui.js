@@ -1,7 +1,7 @@
 /* ==========================================================================
    MOSAIC — TAB "PETA ANALISIS": arsip 7 hari peta & indeks untuk analisis cuaca ekstrem.
    Data: window.PETA_ARSIP (peta_arsip.js) + gambar di peta/<tanggal>/ — dihasilkan pipeline/ingest_peta.py
-   (unduhan & indeks) dan pipeline/ingest_peta_model.py (peta 00/12 UTC dari ECMWF).
+   (unduhan & indeks) dan pipeline/ingest_peta_model.py (peta analisis & prakiraan dari ECMWF).
    Sumber yang belum bisa diunduh otomatis ditampilkan sebagai tautan untuk dibuka manual.
    ========================================================================== */
 (function(){
@@ -25,7 +25,7 @@ $('paLinks').innerHTML = MANUAL.map(([n,u]) => `<li><a href="${esc(u)}" target="
 
 if(!A || !Object.keys(A.days || {}).length){
   $('paInfo').textContent = 'Arsip peta belum ada. Jalankan pipeline/ingest_peta.py, atau tunggu jadwal otomatis di GitHub.';
-  ['paMap','paDay','paJam','paPrev','paNext','paPlay'].forEach(id => { $(id).disabled = true; });
+  ['paMap','paDay','paJam','paLead','paPrev','paNext','paPlay'].forEach(id => { $(id).disabled = true; });
   $('paDl').hidden = true;
   return;
 }
@@ -40,7 +40,8 @@ if(!dates.length){
   return;
 }
 const mapDef = () => A.maps.find(x => x.id === $('paMap').value);
-const keyOf = (m, jam) => m.runs ? `${m.id}_${jam}` : m.id;
+const lead = () => $('paLead').value;                      // '0' = analisis, selain itu jam prakiraan
+const keyOf = (m, jam) => m.runs ? `${m.id}_${jam}` + (lead() !== '0' ? `_p${lead()}` : '') : m.id;
 const entry = (d, key) => A.days[d] && A.days[d].maps && A.days[d].maps[key];
 const curKey = () => keyOf(mapDef(), $('paJam').value);
 const latest = key => dates.slice().reverse().find(d => entry(d, key));
@@ -48,13 +49,15 @@ const latest = key => dates.slice().reverse().find(d => entry(d, key));
 const opt = m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`;
 const obs = A.maps.filter(m => !m.runs), mdl = A.maps.filter(m => m.runs);
 $('paMap').innerHTML = `<optgroup label="Unduhan harian">${obs.map(opt).join('')}</optgroup>`
-  + (mdl.length ? `<optgroup label="Analisis model (buatan MOSAIC)">${mdl.map(opt).join('')}</optgroup>` : '');
+  + (mdl.length ? `<optgroup label="Model ECMWF: analisis &amp; prakiraan">${mdl.map(opt).join('')}</optgroup>` : '');
 $('paDay').innerHTML = dates.slice().reverse().map(d => `<option value="${d}">${tgl(d)}${d === today ? ' (hari ini)' : ''}</option>`).join('');
 
 /* ganti peta: pakai jam terbaru yang tersedia; bila tanggal terpilih kosong, lompat ke tanggal terbaru yang berisi */
 function pickMap(keepDay){
   const m = mapDef();
   $('paJamField').hidden = !m.runs;
+  $('paLeadField').hidden = !m.runs;
+  $('paDayLabel').textContent = m.runs ? 'Tanggal run model' : 'Tanggal arsip';
   if(m.runs){
     const have = j => entry($('paDay').value, keyOf(m, j));
     if(!keepDay || !have($('paJam').value)){
@@ -72,12 +75,14 @@ function render(){
   if(e){
     img.src = `${e.file}?v=${encodeURIComponent(e.fetched)}`;
     img.alt = `${m.label}, arsip ${tgl(d)}`;
-    dl.href = e.file; dl.download = `${curKey()}_${d}.png`;
+    dl.href = e.file; dl.download = `${curKey()}_${d}.png`;                 // nama berkas memuat jam & langkah
   }
   const src = `<a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.src)}</a>`;
-  if(!e) $('paInfo').innerHTML = `<b>${esc(m.label)}${m.runs ? ' ' + $('paJam').value + ' UTC' : ''}</b> tidak tersedia untuk ${tgl(d)} (belum terbit, belum diambil, atau gagal).`;
-  else if(e.model) $('paInfo').innerHTML = `Analisis <b>${tgl(d)} ${$('paJam').value} UTC</b> (${wita(e.source_time)}) · ${src} · dibuat ${wita(e.fetched)}.`
-    + ' <b>Peta buatan MOSAIC dari analisis awal model, bukan produk resmi BMKG.</b>';
+  const apa = m.runs ? `${$('paJam').value} UTC${lead() !== '0' ? `, prakiraan +${lead()} jam` : ', analisis'}` : '';
+  if(!e) $('paInfo').innerHTML = `<b>${esc(m.label)}${m.runs ? ' — run ' + apa : ''}</b> tidak tersedia untuk ${tgl(d)} (belum terbit, belum diambil, atau gagal).`;
+  else if(e.model) $('paInfo').innerHTML = (e.lead ? `<b style="color:#c0392b">Prakiraan +${e.lead} jam</b>, berlaku <b>${wita(e.valid)}</b> · run ${tgl(d)} ${$('paJam').value} UTC`
+      : `<b>Analisis</b> ${tgl(d)} ${$('paJam').value} UTC (${wita(e.valid || e.source_time)})`)
+    + ` · ${src} · dibuat ${wita(e.fetched)}. Keluaran model otomatis, periksa sebelum dipakai.`;
   else $('paInfo').innerHTML = `Arsip <b>${tgl(d)}</b> · sumber: ${src}`
     + (e.source_time ? ` · berkas sumber diperbarui ${wita(e.source_time)}` : '') + ` · diambil ${wita(e.fetched)}. Tanggal data tertulis di dalam gambar.`
     + (e.stale ? ' <b style="color:#c0392b">⚠ Sumber belum diperbarui lebih dari 3 hari.</b>' : '');
@@ -119,6 +124,7 @@ $('paPlay').onclick = () => {
 $('paMap').onchange = () => { stop(); pickMap(false); show(); };
 $('paDay').onchange = () => { stop(); show(); };
 $('paJam').onchange = () => { stop(); show(); };
+$('paLead').onchange = () => { stop(); pickMap(true); show(); };
 
 /* tabel indeks: nilai terbaru yang tersedia pada tiap hari pengambilan */
 const cell = (x, f) => x ? `${f(x)}<br><span class="dim">data ${x.date ? tgl(x.date) : esc(x.month || '?')}</span>`

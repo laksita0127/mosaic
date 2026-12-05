@@ -347,7 +347,7 @@
 
     <nav id="sectionNav" aria-label="Bagian halaman" role="tablist">
       <a href="#peta" data-go="peta" role="tab">Peta &amp; titik</a><a href="#analisis" data-go="analisis" role="tab">Analisis harian</a><a href="#taf" data-go="taf" role="tab">TAF WADB</a>
-      <a href="#produk" data-go="produk" role="tab">Tabel produk</a><a href="#arsip" data-go="arsip" role="tab">Peta analisis</a><a href="#verifikasi" data-go="verifikasi" role="tab">Verifikasi</a>
+      <a href="#produk" data-go="produk" role="tab">Tabel produk</a><a href="#arsip" data-go="arsip" role="tab">Peta analisis &amp; prakiraan</a><a href="#verifikasi" data-go="verifikasi" role="tab">Verifikasi</a>
     </nav>
     <div class="run-info" id="runInfo"></div>
     <div id="ensStaleBanner" class="stale-banner" hidden></div>
@@ -396,11 +396,12 @@
     </div>
 
     <section id="petaArsipSection" data-tab="arsip">
-      <div class="sec-title">Peta analisis cuaca ekstrem — arsip 7 hari terakhir</div>
+      <div class="sec-title">Peta analisis &amp; prakiraan cuaca ekstrem — arsip 7 hari terakhir</div>
       <div class="produk-controls">
         <div class="field"><label>Peta</label><select id="paMap"></select></div>
-        <div class="field"><label>Tanggal arsip</label><select id="paDay"></select></div>
-        <div class="field" id="paJamField" hidden><label>Jam analisis</label><select id="paJam"><option value="00">00 UTC (08.00 WITA)</option><option value="12">12 UTC (20.00 WITA)</option></select></div>
+        <div class="field"><label id="paDayLabel">Tanggal arsip</label><select id="paDay"></select></div>
+        <div class="field" id="paLeadField" hidden><label>Waktu</label><select id="paLead"><option value="0">Analisis (kondisi saat run)</option><option value="24">Prakiraan +24 jam</option><option value="48">Prakiraan +48 jam</option><option value="72">Prakiraan +72 jam</option></select></div>
+        <div class="field" id="paJamField" hidden><label>Run model</label><select id="paJam"><option value="00">00 UTC (08.00 WITA)</option><option value="12">12 UTC (20.00 WITA)</option></select></div>
         <button class="produk-btn" id="paPrev" type="button">◀ Sebelumnya</button>
         <button class="produk-btn" id="paNext" type="button">Berikutnya ▶</button>
         <button class="produk-btn" id="paPlay" type="button">▶ Putar</button>
@@ -423,7 +424,7 @@
       <div class="an-card" style="margin-bottom:14px">
         <h4>Halaman sumber — dibuka manual</h4>
         <ul id="paLinks" style="margin:0 0 8px;padding-left:18px;line-height:1.9;font-size:13px"></ul>
-        <div class="dim" style="font-size:12px;line-height:1.6">Peta BMKG sekarang dibuka lewat SIGNATURE; belum bisa diunduh otomatis karena situsnya memakai pemeriksaan anti-bot. Sebagai gantinya, SST memakai NOAA, sedangkan isobar, angin, RH, dan indeks labilitas dibuat MOSAIC dari ECMWF — sebutkan sumber itu bila dipakai di laporan.</div>
+        <div class="dim" style="font-size:12px;line-height:1.6">Peta BMKG sekarang dibuka lewat SIGNATURE; belum bisa diunduh otomatis karena situsnya memakai pemeriksaan anti-bot. Sebagai gantinya, SST memakai NOAA, sedangkan isobar, angin, RH, dan indeks labilitas diolah Stasiun Meteorologi Sultan Muhammad Salahuddin Bima dari model ECMWF — sebutkan sumber itu bila dipakai di laporan.</div>
       </div>
     </section>
 
