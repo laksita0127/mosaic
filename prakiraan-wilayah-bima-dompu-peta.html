@@ -400,6 +400,7 @@
       <div class="produk-controls">
         <div class="field"><label>Peta</label><select id="paMap"></select></div>
         <div class="field"><label>Tanggal arsip</label><select id="paDay"></select></div>
+        <div class="field" id="paJamField" hidden><label>Jam analisis</label><select id="paJam"><option value="00">00 UTC (08.00 WITA)</option><option value="12">12 UTC (20.00 WITA)</option></select></div>
         <button class="produk-btn" id="paPrev" type="button">◀ Sebelumnya</button>
         <button class="produk-btn" id="paNext" type="button">Berikutnya ▶</button>
         <button class="produk-btn" id="paPlay" type="button">▶ Putar</button>
@@ -412,12 +413,17 @@
       <div class="an-card" style="margin-bottom:14px">
         <h4>Indeks skala besar</h4>
         <div style="overflow-x:auto"><table class="an-tbl" id="paIdx"></table></div>
-        <div class="dim" style="font-size:12px;margin-top:6px;line-height:1.6">Niño 3.4 di sini = anomali SST mingguan NOAA, <b>bukan</b> Niño 3.4 relatif BoM (angkanya bisa berbeda cukup jauh). MJO = ROMI berbasis OLR, bukan RMM BoM.</div>
+        <div class="dim" style="font-size:12px;margin-top:6px;line-height:1.6">Sumber utama: Bureau of Meteorology (Australia) lewat layanan FTP publiknya — SOI 30 hari, Niño 3.4 <b>relatif</b>, IOD mingguan, MJO RMM. Bila gagal diambil, sel diberi keterangan "cadangan" (angkanya bisa berbeda).</div>
+      </div>
+      <div class="an-card" id="paMjoCard" style="margin-bottom:14px" hidden>
+        <h4>Diagram fase MJO</h4>
+        <div id="paMjo"></div>
+        <div id="paMjoNote" style="font-size:12.5px;line-height:1.6;margin-top:6px"></div>
       </div>
       <div class="an-card" style="margin-bottom:14px">
-        <h4>Dibuka manual (belum diunduh otomatis)</h4>
+        <h4>Halaman sumber — dibuka manual</h4>
         <ul id="paLinks" style="margin:0 0 8px;padding-left:18px;line-height:1.9;font-size:13px"></ul>
-        <div class="dim" style="font-size:12px;line-height:1.6">Per 5 Des 2026 situs web-meteo BMKG menampilkan "Halaman Dinonaktifkan", dan BoM melarang pengambilan otomatis. Peta SST di atas memakai NOAA sebagai pengganti.</div>
+        <div class="dim" style="font-size:12px;line-height:1.6">Peta BMKG belum bisa diunduh otomatis (per 5 Des 2026: web-meteo dinonaktifkan, SIGNATURE memakai pemeriksaan anti-bot). Sebagai gantinya, SST memakai NOAA, sedangkan isobar, angin, RH, dan indeks labilitas dibuat MOSAIC dari ECMWF — sebutkan sumber itu bila dipakai di laporan.</div>
       </div>
     </section>
 

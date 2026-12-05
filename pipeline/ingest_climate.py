@@ -2,31 +2,32 @@
 """
 ingest_climate.py — indeks iklim skala besar terbaru (gratis, tanpa kunci) -> dinamika.js
 
-Sumber UTAMA = yang dipakai buletin BMKG (BoM, Biro Meteorologi Australia), dibaca dari halaman https://www.bom.gov.au/climate/enso/ :
-  Niño 3.4 relatif mingguan | SOI 30-hari (skala BoM, ambang ±7) | IOD/DMI mingguan
-Cadangan bila BoM tidak dapat diakses (mis. memblokir IP cloud) = NOAA:
-  CPC Niño 3.4 mingguan (wksst9120.for) | CPC SOI terstandar BULANAN | PSL DMI BULANAN
-MJO: NOAA PSL ROMI (berbasis OLR; BERBEDA dari RMM BoM yang sedang gangguan data — lihat catatan di halaman).
+Sumber UTAMA = yang dipakai buletin BMKG: BoM (Biro Meteorologi Australia), lewat layanan FTP anonim resminya
+(situs web BoM melarang pengambilan otomatis dan menunjuk FTP ini). Satu berkas zip berisi:
+  Niño 3.4 relatif mingguan | SOI 30-hari (skala BoM, ambang ±7) | IOD/DMI mingguan | MJO RMM harian
+Data BoM tunduk pada ketentuan hak cipta Bureau of Meteorology — cantumkan sumbernya.
+Cadangan bila FTP tidak dapat diakses = NOAA:
+  CPC Niño 3.4 mingguan (wksst9120.for) | CPC SOI terstandar BULANAN | PSL DMI BULANAN | PSL ROMI (MJO berbasis OLR)
 
 Catatan: ini BUKAN buletin BMKG. Surge, Kelvin/Rossby, belokan/konvergensi dari buletin yang ditempel (atau deteksi model di peta sinoptik).
 
     python pipeline/ingest_climate.py
 """
 import datetime
-import html
+import io
 import json
 import math
 import os
 import re
 import sys
 import urllib.request
+import zipfile
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dinamika.js")
 NUM = re.compile(r"-?\d+\.\d+")
 MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-MONTHS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
-MINUS = "-−–‒—"          # BoM memakai tanda minus tipografis / en dash
+BOM_ZIP = "ftp://ftp.bom.gov.au/anon/gen/clim_data/IDCK000081.zip"
 
 
 def get(url, raw=False):
@@ -36,74 +37,67 @@ def get(url, raw=False):
     return b if raw else b.decode("utf-8", "replace")
 
 
-def iso(dtxt):
-    m = re.match(r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", dtxt.strip())
-    return f"{m.group(3)}-{MONTHS[m.group(2).lower()]:02d}-{int(m.group(1)):02d}" if m else None
+# ------------------------------------------------------------------ BoM lewat FTP anonim (utama)
+_bom_zip = None
 
 
-def sgn(s):
-    s = s.strip()
-    neg = bool(s) and s[0] in MINUS.replace("-", "") + "-"
-    v = float(re.sub(r"[^\d.]", "", s))
-    return -v if neg else v
+def bom_lines(name):
+    global _bom_zip
+    if _bom_zip is None:
+        with urllib.request.urlopen(BOM_ZIP, timeout=120) as r:      # login anonim, tanpa data pribadi
+            _bom_zip = zipfile.ZipFile(io.BytesIO(r.read()))
+    return _bom_zip.read(name).decode("utf-8", "replace").splitlines()
 
 
-# ------------------------------------------------------------------ BoM (utama)
-_bom_text = None
-
-
-def bom_text():
-    global _bom_text
-    if _bom_text is None:
-        raw = get("https://www.bom.gov.au/climate/enso/", raw=True)
-        try:
-            t = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            t = raw.decode("cp1252", "replace")
-        t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", t, flags=re.S)
-        t = html.unescape(re.sub(r"<[^>]+>", " ", t))
-        _bom_text = re.sub(r"\s+", " ", t)
-    return _bom_text
-
-
-_N = r"([%s+]?\s*\d+(?:\.\d+)?)" % re.escape(MINUS)
-_D = r"(\d{1,2} \w+ \d{4})"
-
-
-def _bom_find(label, pats):
-    """Coba beberapa pola kalimat BoM (wording berubah dari waktu ke waktu). Tiap pola: (regex, urutan_grup) -> (nilai, tanggal)."""
-    t = bom_text()
-    for rx, order in pats:
-        m = re.search(rx, t, re.I)
-        if m:
-            g = m.groups()
-            val, d = (g[0], g[1]) if order == "vd" else (g[1], g[0])
-            return {"value": sgn(val), "date": iso(d)}
-    raise RuntimeError(f"{label} BoM tidak terbaca (format halaman berubah?)")
+def bom_weekly(name):
+    """CSV start_date,end_date,nilai -> (nilai, tanggal akhir ISO) baris terakhir yang sah."""
+    for ln in reversed(bom_lines(name)):
+        p = ln.strip().split(",")
+        if len(p) == 3 and re.fullmatch(r"\d{8}", p[1]):
+            try:
+                v = float(p[2])
+            except ValueError:
+                continue
+            if abs(v) < 900:
+                return v, f"{p[1][:4]}-{p[1][4:6]}-{p[1][6:]}"
+    raise RuntimeError(f"{name} BoM tidak terbaca (format berubah?)")
 
 
 def bom_nino34():
-    r = _bom_find("Niño 3.4", [
-        (r"relative\s+Ni.{1,3}o\s?3\.4 index (?:value )?was\s*" + _N + r"\s*.{0,3}C for the week ending " + _D, "vd"),
-        (r"relative\s+Ni.{1,3}o\s?3\.4 index value for the week ending " + _D + r" is\s*" + _N, "dv"),
-    ])
-    return dict(r, src="BoM, Niño3.4 relatif mingguan", scale="bom")
+    v, d = bom_weekly("rnino_3.4.csv")
+    return {"value": v, "date": d, "src": "BoM, Niño3.4 relatif mingguan", "scale": "bom"}
 
 
 def bom_soi():
-    r = _bom_find("SOI", [
-        (r"30-day (?:value of the )?(?:Southern Oscillation Index|SOI)[^()]{0,60}\(\s*" + _N + r"\s*to\s*" + _D + r"\)", "vd"),
-        (r"30-day SOI to " + _D + r" (?:at|of|is)\s*" + _N, "dv"),
-    ])
-    return dict(r, src="BoM, SOI 30-hari", scale="bom")
+    v, d = bom_weekly("soi.csv")
+    return {"value": v, "date": d, "src": "BoM, SOI 30-hari", "scale": "bom"}
 
 
 def bom_dmi():
-    r = _bom_find("IOD", [
-        (r"IOD index (?:was|is)\s*" + _N + r"\s*.{0,3}C for the week ending " + _D, "vd"),
-        (r"IOD index value for the week ending " + _D + r" is\s*" + _N, "dv"),
-    ])
-    return dict(r, src="BoM, IOD (DMI) mingguan", scale="bom")
+    v, d = bom_weekly("iod.csv")
+    return {"value": v, "date": d, "src": "BoM, IOD (DMI) mingguan", "scale": "bom"}
+
+
+def bom_rmm_track(n=40):
+    """n hari terakhir MJO RMM: [tanggal, RMM1, RMM2, fase, amplitudo]."""
+    out = []
+    for ln in reversed(bom_lines("mjo.rmm.74torealtime.csv")):
+        p = ln.replace(",", " ").split()
+        if len(p) < 7 or not p[0].isdigit():
+            continue
+        r1, r2, ph, amp = float(p[3]), float(p[4]), int(float(p[5])), float(p[6])
+        if abs(r1) < 100 and abs(r2) < 100 and 1 <= ph <= 8:        # 999 / 1e36 = data hilang
+            out.append([f"{int(p[0])}-{int(p[1]):02d}-{int(p[2]):02d}", round(r1, 3), round(r2, 3), ph, round(amp, 2)])
+            if len(out) == n:
+                break
+    if not out:
+        raise RuntimeError("MJO RMM BoM tidak terbaca")
+    return out[::-1]
+
+
+def bom_mjo():
+    d, _r1, _r2, ph, amp = bom_rmm_track(1)[-1]
+    return {"phase": ph, "amp": amp, "date": d, "src": "BoM, MJO RMM", "scale": "bom"}
 
 
 # ------------------------------------------------------------------ NOAA (cadangan)
@@ -167,18 +161,18 @@ def mjo():
     y, mo, d, rc1, rc2, amp = last
     ang = math.degrees(math.atan2(rc2, rc1)) % 360
     phase = [5, 6, 7, 8, 1, 2, 3, 4][int(ang // 45)]
-    return {"phase": phase, "amp": round(amp, 2), "date": f"{y}-{mo:02d}-{d:02d}", "src": "NOAA PSL, ROMI (OLR)"}
+    return {"phase": phase, "amp": round(amp, 2), "date": f"{y}-{mo:02d}-{d:02d}", "src": "NOAA PSL, ROMI (OLR)", "scale": "noaa"}
 
 
 def main():
     out = {}
-    for k, fns in (("nino34", (bom_nino34, noaa_nino34)), ("soi", (bom_soi, noaa_soi)), ("dmi", (bom_dmi, noaa_dmi)), ("mjo", (mjo,))):
+    for k, fns in (("nino34", (bom_nino34, noaa_nino34)), ("soi", (bom_soi, noaa_soi)), ("dmi", (bom_dmi, noaa_dmi)), ("mjo", (bom_mjo, mjo))):
         for fn in fns:
             try:
                 out[k] = fn()
                 print(k, "<-", fn.__name__, out[k])
-                if fn.__name__.startswith("noaa"):
-                    print(f"::warning::{k}: sumber BoM gagal dibaca, memakai cadangan NOAA (angka bisa beda dari buletin BMKG)")
+                if out[k]["scale"] != "bom":
+                    print(f"::warning::{k}: FTP BoM gagal dibaca, memakai cadangan NOAA (angka bisa beda dari buletin BMKG)")
                 break
             except Exception as e:                       # satu sumber gagal -> coba cadangan
                 print("GAGAL", fn.__name__, e, file=sys.stderr)

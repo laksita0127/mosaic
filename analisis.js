@@ -206,7 +206,7 @@ function interpret(p){
   }
   if(p.mjoPhase!=null){
     const ph = p.mjoPhase, side = p.mjoInactive ? 'neu' : ([4,5].includes(ph)?'wet':([1,2,7,8].includes(ph)?'dry':'neu'));
-    add('mjo','MJO',`fase ${ph}${p.mjoAmp!=null?' · amp '+fmt(p.mjoAmp,2):''}`, side, p.mjoInactive?(p.mjoStale?`data ROMI ${p.mjoDate} (tertinggal) — tidak dipakai menyimpulkan`:(p.mjoAmp!=null?'lemah (amp < 1) — tidak berkontribusi':'tidak aktif / tidak berkontribusi (buletin)')):(side==='wet'?'aktif di Benua Maritim — mendukung hujan':(side==='dry'?'menekan konveksi di Benua Maritim':'pengaruh sebagian')));
+    add('mjo','MJO',`fase ${ph}${p.mjoAmp!=null?' · amp '+fmt(p.mjoAmp,2):''}`, side, p.mjoInactive?(p.mjoStale?`data MJO ${p.mjoDate} (tertinggal) — tidak dipakai menyimpulkan`:(p.mjoAmp!=null?'lemah (amp < 1) — tidak berkontribusi':'tidak aktif / tidak berkontribusi (buletin)')):(side==='wet'?'aktif di Benua Maritim — mendukung hujan':(side==='dry'?'menekan konveksi di Benua Maritim':'pengaruh sebagian')));
   }
   [['kelvin','Kelvin',p.kelvinMan],['er','Rossby ekuator',p.erMan]].forEach(([k,lab,v])=>{
     if(v) add(k,lab,WAVE_TXT[v],'wet', 'fase konvektif aktif — mendukung hujan');
@@ -222,7 +222,7 @@ function dynOverall(items){
   if(dry===0 && wet===0) return { cls:'c-neutral', txt:'Faktor skala besar netral' };
   return { cls:'c-neutral', txt:'Sinyal skala besar campuran' };
 }
-// indeks otomatis dari NOAA (dinamika.js) — dasar; buletin yang ditempel menimpa per indeks
+// indeks otomatis dari BoM, cadangan NOAA (dinamika.js) — dasar; buletin yang ditempel menimpa per indeks
 function autoParams(){
   const D = window.DINAMIKA; if(!D) return null;
   const p = {};
@@ -237,8 +237,8 @@ function autoParams(){
   }
   if(D.mjo){
     p.mjoPhase = D.mjo.phase; p.mjoAmp = D.mjo.amp; p.mjoDate = D.mjo.date;
-    p.mjoStale = (Date.now()-Date.parse(D.mjo.date))/86400000 > 3;      // ROMI tertinggal beberapa hari -> jangan dipakai menyimpulkan
-    p.mjoInactive = D.mjo.amp < 1 || p.mjoStale; p.fb.mjo = true;
+    p.mjoStale = (Date.now()-Date.parse(D.mjo.date))/86400000 > (D.mjo.scale==='bom' ? 4 : 3);   // data MJO tertinggal -> jangan dipakai menyimpulkan (RMM BoM normalnya terlambat ±2 hari)
+    p.mjoInactive = D.mjo.amp < 1 || p.mjoStale; if(D.mjo.scale!=='bom') p.fb.mjo = true;
   }
   return p;
 }
@@ -257,9 +257,9 @@ function autoNote(b){
   const fromBul = k => b && parseBulletin(b.text)[k]!=null;
   const rows = [];
   const add = (lab, o, bulKey, extra) => { if(o && !fromBul(bulKey)) rows.push(`<li><b>${lab}</b>: ${esc(o.src)}, ${o.date||o.month}${extra||''}</li>`); };
-  add('Niño 3.4', D.nino34, 'nino'); add('SOI', D.soi, 'soi'); add('DMI', D.dmi, 'dmi'); add('MJO', D.mjo, 'mjoPhase', ' — indeks berbasis OLR, bisa berbeda dari RMM BMKG/BoM'); 
+  add('Niño 3.4', D.nino34, 'nino'); add('SOI', D.soi, 'soi'); add('DMI', D.dmi, 'dmi'); add('MJO', D.mjo, 'mjoPhase', D.mjo && D.mjo.scale!=='bom' ? ' — indeks berbasis OLR, bisa berbeda dari RMM BMKG/BoM' : ''); 
   if(!rows.length) return '';
-  const fb = [D.nino34, D.soi, D.dmi].some(o=>o && o.scale && o.scale!=='bom');
+  const fb = [D.nino34, D.soi, D.dmi, D.mjo].some(o=>o && o.scale && o.scale!=='bom');
   return (fb ? `<div class="si-sub" style="margin-top:8px;padding:6px 8px;border-left:3px solid var(--warn);background:var(--panel-alt)">Sumber BoM (acuan buletin BMKG) tidak terjangkau dari server — angka bertanda <b>NOAA</b> adalah cadangan dan <b>bisa berbeda</b> dari buletin (skala/tanggal). Tempel buletin BMKG untuk angka resmi.</div>` : '')
     + `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:11.5px;color:var(--text-dim)">Sumber & tanggal data otomatis</summary><ul class="si-sub dim" style="margin:4px 0 0 16px;padding:0;line-height:1.5">${rows.join('')}</ul></details>`;
 }

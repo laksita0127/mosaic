@@ -1,12 +1,13 @@
 name: Arsip peta analisis (7 hari)
 
-# Unduh peta & indeks harian (SST, anomali SST, OLR, SOI, Niño 3.4, MJO) -> peta/<tanggal>/ + peta_arsip.js di cabang site.
-# Hanya 7 hari terakhir yang disimpan. Tiga jadwal: yang berikutnya menimpa/melengkapi hari yang sama.
+# Unduh peta pengamatan & indeks harian (SST, anomali SST, OLR; SOI/Niño 3.4/IOD/MJO dari FTP BoM) dan buat peta analisis
+# 00 & 12 UTC dari ECMWF open data (isobar, angin 925, RH, K/SI/LI) -> peta/<tanggal>/ + peta_arsip.js di cabang site.
+# Hanya 7 hari terakhir yang disimpan. Run berikutnya melengkapi yang belum ada. 00Z mendarat ±07:40Z, 12Z ±19:40Z.
 on:
   schedule:
-    - cron: "23 19 * * *"      # 03:23 WITA — sebelum analisis pagi
+    - cron: "35 20 * * *"      # 04:35 WITA — sudah termasuk 12Z, sebelum analisis pagi
     - cron: "47 23 * * *"      # 07:47 WITA — cadangan
-    - cron: "23 7 * * *"       # 15:23 WITA
+    - cron: "35 8 * * *"       # 16:35 WITA — sudah termasuk 00Z
   workflow_dispatch: {}
 
 permissions:
@@ -19,12 +20,15 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+      - name: Install deps
+        run: pip install -r pipeline/requirements.txt matplotlib pillow
 
       # Gagal mengambil cabang site harus menghentikan job: tanpa arsip lama, penerbitan akan menghapus 6 hari sebelumnya.
       - name: Pulihkan arsip sebelumnya
@@ -35,8 +39,13 @@ jobs:
             if git cat-file -e "FETCH_HEAD:$p" 2>/dev/null; then git archive FETCH_HEAD "$p" | tar -x; fi
           done
 
-      - name: Unduh peta & indeks
-        run: python pipeline/ingest_peta.py
+      # Dua bagian berdiri sendiri: yang gagal tidak menahan yang berhasil. Job gagal hanya bila keduanya gagal.
+      - name: Unduh peta & indeks, buat peta model
+        run: |
+          ok=0
+          python pipeline/ingest_peta.py && ok=1 || echo "::warning::unduhan peta & indeks gagal"
+          python pipeline/ingest_peta_model.py && ok=1 || echo "::warning::peta model gagal"
+          [ "$ok" = 1 ]
 
       - name: Terbitkan ke cabang site (tanpa menambah riwayat git)
         env:

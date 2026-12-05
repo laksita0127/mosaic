@@ -8,10 +8,9 @@ dari 7 hari (hari ini + 6 hari sebelumnya) dihapus. Gambar yang gagal diunduh TI
 Sumber (publik, tanpa kunci, hanya Python standar):
   OLR + gelombang atmosfer : NCICS (Carl Schreck)
   SST & anomali SST harian : NOAA Coral Reef Watch, wilayah Coral Triangle (pengganti sementara peta BMKG)
-  SOI rata² 30 hari        : LongPaddock (Pemerintah Queensland), SOI harian
-  Niño 3.4 mingguan        : NOAA CPC (anomali SST biasa — BEDA dari Niño 3.4 relatif BoM)
-  MJO fase & amplitudo     : NOAA PSL ROMI
-BoM tidak diambil di sini (situsnya melarang pengambilan otomatis).
+  SOI, Niño 3.4 relatif, IOD, MJO RMM : BoM lewat FTP anonim resminya (ingest_climate.py); cadangan:
+                             LongPaddock (SOI 30 hari), NOAA CPC (Niño 3.4 biasa), NOAA PSL ROMI (MJO)
+Peta model (RH, angin 925, isobar, indeks labilitas) dibuat ingest_peta_model.py, yang menambah ke arsip yang sama.
 
     python pipeline/ingest_peta.py
 """
@@ -43,6 +42,22 @@ MAPS = [
     {"id": "olr", "label": "OLR + gelombang atmosfer (MJO, Kelvin, ER, Low)", "src": "NCICS",
      "url": "https://ncics.org/pub/mjo/v2/map/olr.cfs.all.indonesia.1.png"},
 ]
+
+
+# peta buatan MOSAIC dari ECMWF (ingest_peta_model.py); tiap id punya berkas untuk jam 00 dan 12 UTC
+ECMWF_SRC = "MOSAIC dari ECMWF IFS (open data)"
+ECMWF_URL = "https://www.ecmwf.int/en/forecasts/datasets/open-data"
+MODEL_MAPS = [{"id": i, "label": lab, "src": ECMWF_SRC, "url": ECMWF_URL, "runs": ["00", "12"]} for i, lab in (
+    ("isobar", "Isobar (tekanan permukaan laut)"),
+    ("angin925", "Streamline angin 925 hPa (gradien)"),
+    ("rh850", "Kelembapan relatif 850 hPa"),
+    ("rh700", "Kelembapan relatif 700 hPa"),
+    ("rh500", "Kelembapan relatif 500 hPa"),
+    ("rh200", "Kelembapan relatif 200 hPa"),
+    ("kindex", "K Index"),
+    ("si", "Showalter Index (SI)"),
+    ("li", "Lifted Index (LI)"),
+)]
 
 
 def log(*a):
@@ -78,20 +93,46 @@ def soi30():
     return {"value": round(sum(r[2] for r in last) / 30, 1), "date": day.isoformat(), "src": "LongPaddock, SOI 30 hari"}
 
 
+def first_ok(*fns):
+    def run():
+        for fn in fns[:-1]:
+            try:
+                return fn()
+            except Exception as e:
+                log(f"::warning::{fn.__name__} gagal, memakai cadangan: {e}")
+        return fns[-1]()
+    return run
+
+
+def noaa_nino34():
+    return dict(IC.noaa_nino34(), src="NOAA CPC, anomali mingguan (bukan relatif)")
+
+
 INDICES = [
-    ("soi", soi30),
-    ("nino34", lambda: dict(IC.noaa_nino34(), src="NOAA CPC, anomali mingguan")),
-    ("mjo", IC.mjo),
+    ("soi", first_ok(IC.bom_soi, soi30)),
+    ("nino34", first_ok(IC.bom_nino34, noaa_nino34)),
+    ("dmi", first_ok(IC.bom_dmi, IC.noaa_dmi)),
+    ("mjo", first_ok(IC.bom_mjo, IC.mjo)),
 ]
 
 
 def read_manifest(path):
+    """-> isi peta_arsip.js (dict); {} bila belum ada."""
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
         text = f.read()
     # berkas rusak -> berhenti dengan galat, jangan menimpa arsip dengan yang kosong
-    return json.loads(text[text.index("{"):text.rindex("}") + 1]).get("days", {})
+    return json.loads(text[text.index("{"):text.rindex("}") + 1])
+
+
+def write_manifest(root, old, days, now, **extra):
+    payload = dict(old, generated=iso(now), keep=KEEP_DAYS,
+                   maps=[{k: m[k] for k in ("id", "label", "src", "url")} for m in MAPS] + MODEL_MAPS, days=days, **extra)
+    out = os.path.join(root, "peta_arsip.js")
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(HEAD + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n")
+    log(f"arsip: {len(days)} hari -> {out}")
 
 
 def prune(root, days, today):
@@ -107,10 +148,13 @@ def prune(root, days, today):
 def main(root=ROOT, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     today = now.astimezone(WITA).date()
-    out = os.path.join(root, "peta_arsip.js")
-    days = read_manifest(out)
-    day = days.get(today.isoformat(), {"maps": {}, "idx": {}})
+    old = read_manifest(os.path.join(root, "peta_arsip.js"))
+    days = old.get("days", {})
+    day = days.get(today.isoformat(), {})
+    day.setdefault("maps", {})
+    day.setdefault("idx", {})
     got = 0
+    extra = {}
 
     for m in MAPS:
         try:
@@ -136,16 +180,16 @@ def main(root=ROOT, now=None):
         except Exception as e:
             log(f"::warning::indeks {key} gagal: {e}")
 
+    try:
+        extra["mjo_track"] = IC.bom_rmm_track()
+    except Exception as e:
+        log(f"::warning::jejak MJO RMM gagal: {e}")
+
     if not got:
         log("tidak ada satu pun yang berhasil diunduh — arsip tidak diubah")
         return 1
     days[today.isoformat()] = day
-    days = prune(root, days, today)
-    payload = {"generated": iso(now), "keep": KEEP_DAYS,
-               "maps": [{k: m[k] for k in ("id", "label", "src", "url")} for m in MAPS], "days": days}
-    with open(out, "w", encoding="utf-8", newline="\n") as f:
-        f.write(HEAD + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";\n")
-    log(f"arsip: {len(days)} hari -> {out}")
+    write_manifest(root, old, prune(root, days, today), now, **extra)
     return 0
 
 
