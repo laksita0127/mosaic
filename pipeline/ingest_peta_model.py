@@ -48,7 +48,8 @@ def download(run, folder):
     last = None
     for source in ("ecmwf", "aws"):
         try:
-            c = Client(source=source)
+            # bawaan pustaka = 500 kali ulang berjeda 2 menit (cermin AWS yang menjawab 503 membuat run macet berjam-jam)
+            c = Client(source=source, maximum_retries=3, retry_after=15, use_server_retry_after=False)
             base = dict(date=run.strftime("%Y%m%d"), time=run.hour, type="fc", stream="oper", step=0)
             files = [os.path.join(folder, f"{n}_{run:%Y%m%d%H}.grib2") for n in ("sfc", "pl")]
             c.retrieve(levtype="sfc", param=SFC, target=files[0], **base)
