@@ -206,7 +206,7 @@
   #sectionNav a.on{background:var(--accent);border-color:var(--accent);color:#fff;}
   section, .map-panel, #anSyn, #anWave, #anRain{scroll-margin-top:56px;}
   [data-tab][hidden]{display:none !important;}
-  #paImg:not([hidden]){display:block;}
+  #paImg:not([hidden]){display:block;max-width:min(100%,1200px);max-height:max(420px, calc(100vh - 215px));width:auto;height:auto;}
   /* kartu yang bisa dilipat */
   .an-card.fold > h4{cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;gap:8px;}
   .an-card.fold > h4::after{content:"▾";font-size:12px;color:var(--text-faint);}
@@ -400,7 +400,7 @@
       <div class="produk-controls">
         <div class="field"><label>Peta</label><select id="paMap"></select></div>
         <div class="field"><label id="paDayLabel">Tanggal arsip</label><select id="paDay"></select></div>
-        <div class="field" id="paLeadField" hidden><label>Waktu</label><select id="paLead"><option value="0">Analisis (kondisi saat run)</option><option value="24">Prakiraan +24 jam</option><option value="48">Prakiraan +48 jam</option><option value="72">Prakiraan +72 jam</option></select></div>
+        <div class="field" id="paLeadField" hidden><label>Waktu</label><select id="paLead"><option value="0">Analisis</option></select></div>
         <div class="field" id="paJamField" hidden><label>Run model</label><select id="paJam"><option value="00">00 UTC (08.00 WITA)</option><option value="12">12 UTC (20.00 WITA)</option></select></div>
         <button class="produk-btn" id="paPrev" type="button">◀ Sebelumnya</button>
         <button class="produk-btn" id="paNext" type="button">Berikutnya ▶</button>
@@ -409,7 +409,7 @@
       </div>
       <div class="an-card" style="margin-bottom:14px">
         <div id="paInfo" style="font-size:12.5px;line-height:1.6;margin-bottom:8px"></div>
-        <img id="paImg" alt="" style="width:100%;max-width:1200px;height:auto;margin:0 auto;background:#fff" hidden>
+        <img id="paImg" alt="" style="margin:0 auto;background:#fff" hidden>
       </div>
       <div class="an-card" style="margin-bottom:14px">
         <h4>Indeks skala besar</h4>

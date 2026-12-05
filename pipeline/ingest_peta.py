@@ -45,10 +45,12 @@ MAPS = [
 
 
 # peta dari model ECMWF (ingest_peta_model.py); tiap id punya berkas per run 00/12 UTC dan per langkah (0 = analisis)
-LEADS = [0, 24, 48, 72]
+LEADS = list(range(0, 73, 3))              # RH & indeks labilitas: tiap 3 jam
+LEADS_ARSIP = list(range(0, 73, 12))        # isobar & streamline, serta run lama: tiap 12 jam
 ECMWF_SRC = "ECMWF IFS (open data), diolah MOSAIC"
 ECMWF_URL = "https://www.ecmwf.int/en/forecasts/datasets/open-data"
-MODEL_MAPS = [{"id": i, "label": lab, "src": ECMWF_SRC, "url": ECMWF_URL, "runs": ["00", "12"], "leads": LEADS} for i, lab in (
+MODEL_MAPS = [{"id": i, "label": lab, "src": ECMWF_SRC, "url": ECMWF_URL, "runs": ["00", "12"],
+               "leads": LEADS_ARSIP if i in ("isobar", "angin925") else LEADS} for i, lab in (
     ("isobar", "Isobar (tekanan permukaan laut)"),
     ("angin925", "Streamline angin 925 hPa (gradien)"),
     ("rh850", "Kelembapan relatif 850 hPa"),

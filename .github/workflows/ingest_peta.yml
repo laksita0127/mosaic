@@ -1,7 +1,7 @@
 name: Arsip peta analisis (7 hari)
 
 # Unduh peta pengamatan & indeks harian (SST, anomali SST, OLR; SOI/Niño 3.4/IOD/MJO dari FTP BoM) dan buat peta analisis
-# 00 & 12 UTC dari ECMWF open data (isobar, angin 925, RH, K/SI/LI) -> peta/<tanggal>/ + peta_arsip.js di cabang site.
+# dari run 00 & 12 UTC ECMWF open data: isobar & angin 925 tiap 12 jam, RH & K/SI/LI tiap 3 jam s.d. +72 -> peta/<tanggal>/ + peta_arsip.js di cabang site.
 # Hanya 7 hari terakhir yang disimpan. Run berikutnya melengkapi yang belum ada. 00Z mendarat ±07:40Z, 12Z ±19:40Z.
 on:
   schedule:

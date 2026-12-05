@@ -40,8 +40,22 @@ if(!dates.length){
   return;
 }
 const mapDef = () => A.maps.find(x => x.id === $('paMap').value);
-const lead = () => $('paLead').value;                      // '0' = analisis, selain itu jam prakiraan
-const keyOf = (m, jam) => m.runs ? `${m.id}_${jam}` + (lead() !== '0' ? `_p${lead()}` : '') : m.id;
+const lead = () => $('paLead').value || '0';               // '0' = analisis, selain itu jam prakiraan
+/* pilihan waktu mengikuti peta (tiap 3 atau 12 jam); yang tidak tersedia pada run terpilih ditandai */
+const leadsOf = m => (m.leads || [0]).map(String);
+const runStamp = (d, j) => Date.parse(`${d}T${j}:00Z`);
+const jamWita = ms => { const t = new Date(ms + 8*3600e3).toISOString(); return `${Number(t.slice(8,10))} ${BULAN[Number(t.slice(5,7))-1]} ${t.slice(11,13)}.00 WITA`; };
+function fillLeads(){
+  const m = mapDef(), d = $('paDay').value, j = $('paJam').value, now = lead();
+  if(!m.runs) return;
+  $('paLead').innerHTML = leadsOf(m).map(n => {
+    const ada = entry(d, runKey(m, j, n));
+    return `<option value="${n}">${n === '0' ? 'Analisis' : '+' + n + ' jam'}${d ? ' · ' + jamWita(runStamp(d, j) + n*3600e3) : ''}${ada ? '' : ' (belum ada)'}</option>`;
+  }).join('');
+  $('paLead').value = leadsOf(m).includes(now) ? now : '0';
+}
+const runKey = (m, jam, n) => `${m.id}_${jam}` + (n !== '0' ? `_p${n}` : '');
+const keyOf = (m, jam) => m.runs ? runKey(m, jam, lead()) : m.id;
 const entry = (d, key) => A.days[d] && A.days[d].maps && A.days[d].maps[key];
 const curKey = () => keyOf(mapDef(), $('paJam').value);
 const latest = key => dates.slice().reverse().find(d => entry(d, key));
@@ -55,6 +69,7 @@ $('paDay').innerHTML = dates.slice().reverse().map(d => `<option value="${d}">${
 /* ganti peta: pakai jam terbaru yang tersedia; bila tanggal terpilih kosong, lompat ke tanggal terbaru yang berisi */
 function pickMap(keepDay){
   const m = mapDef();
+  fillLeads();
   $('paJamField').hidden = !m.runs;
   $('paLeadField').hidden = !m.runs;
   $('paDayLabel').textContent = m.runs ? 'Tanggal run model' : 'Tanggal arsip';
@@ -69,6 +84,7 @@ function pickMap(keepDay){
 }
 
 function render(){
+  fillLeads();
   const m = mapDef(), d = $('paDay').value, e = entry(d, curKey());
   const img = $('paImg'), dl = $('paDl');
   img.hidden = !e; dl.hidden = !e;
@@ -90,22 +106,37 @@ function render(){
   $('paPrev').disabled = i <= 0; $('paNext').disabled = i >= dates.length - 1;
 }
 
-/* urutan bingkai untuk tombol sebelumnya/berikutnya/putar: per hari, dan untuk peta model per jam 00 -> 12 */
+/* urutan bingkai untuk tombol sebelumnya/berikutnya/putar: peta harian per hari; peta model per waktu prakiraan dalam satu run */
 function frames(){
   const m = mapDef();
-  return dates.flatMap(d => (m.runs || ['']).map(j => ({ d, j })));
+  if(!m.runs) return dates.map(d => ({ d }));
+  return leadsOf(m).map(n => ({ n }));
 }
-const here = list => list.findIndex(f => f.d === $('paDay').value && (!f.j || f.j === $('paJam').value));
-function go(f){ $('paDay').value = f.d; if(f.j) $('paJam').value = f.j; render(); }
-function step(n){
-  const list = frames(), m = mapDef();
-  for(let i = here(list) + n; i >= 0 && i < list.length; i += n){
-    if(!m.runs || entry(list[i].d, keyOf(m, list[i].j))) return go(list[i]);      // peta model: lewati jam kosong
+const here = list => list.findIndex(f => f.d ? f.d === $('paDay').value : f.n === lead());
+const has = f => f.d ? true : !!entry($('paDay').value, runKey(mapDef(), $('paJam').value, f.n));
+function go(f){ if(f.d) $('paDay').value = f.d; if(f.j) $('paJam').value = f.j; if(f.n !== undefined) $('paLead').value = f.n; render(); }
+/* di ujung run yang lebih lama, "Berikutnya" lanjut ke run yang lebih baru pada waktu berlaku sesudahnya, sampai prakiraan terakhir */
+function laterRun(){
+  const m = mapDef();
+  if(!m.runs) return null;
+  const cur = runStamp($('paDay').value, $('paJam').value), now = cur + lead()*3600e3;
+  for(const d of dates) for(const j of m.runs){
+    const t = runStamp(d, j);
+    if(t <= cur) continue;
+    const n = leadsOf(m).find(n => t + n*3600e3 > now && entry(d, runKey(m, j, n)));
+    if(n !== undefined) return { d, j, n };
   }
+  return null;
+}
+function step(n){
+  const list = frames();
+  for(let i = here(list) + n; i >= 0 && i < list.length; i += n) if(has(list[i])) return go(list[i]);   // lewati waktu kosong
+  const f = n > 0 && laterRun();
+  if(f) go(f);
 }
 function arrows(){
-  const list = frames(), m = mapDef(), i = here(list), ok = f => !m.runs || entry(f.d, keyOf(m, f.j));
-  $('paPrev').disabled = !list.slice(0, Math.max(i, 0)).some(ok); $('paNext').disabled = !list.slice(i + 1).some(ok);
+  const list = frames(), i = here(list);
+  $('paPrev').disabled = !list.slice(0, Math.max(i, 0)).some(has); $('paNext').disabled = !list.slice(i + 1).some(has) && !laterRun();
 }
 const show = () => { render(); arrows(); };
 
@@ -115,7 +146,7 @@ $('paPrev').onclick = () => { stop(); step(-1); arrows(); };
 $('paNext').onclick = () => { stop(); step(1); arrows(); };
 $('paPlay').onclick = () => {
   if(timer){ stop(); return arrows(); }
-  const m = mapDef(), have = frames().filter(f => entry(f.d, keyOf(m, f.j)));
+  const have = frames().filter(f => f.d ? entry(f.d, curKey()) : has(f));
   if(have.length < 2){ $('paInfo').textContent = 'Baru ada satu gambar untuk peta ini — pemutaran butuh minimal dua.'; return; }
   let k = 0;
   const tick = () => { go(have[k++ % have.length]); arrows(); };
@@ -124,7 +155,7 @@ $('paPlay').onclick = () => {
 $('paMap').onchange = () => { stop(); pickMap(false); show(); };
 $('paDay').onchange = () => { stop(); show(); };
 $('paJam').onchange = () => { stop(); show(); };
-$('paLead').onchange = () => { stop(); pickMap(true); show(); };
+$('paLead').onchange = () => { stop(); show(); };
 
 /* tabel indeks: nilai terbaru yang tersedia pada tiap hari pengambilan */
 const cell = (x, f) => x ? `${f(x)}<br><span class="dim">data ${x.date ? tgl(x.date) : esc(x.month || '?')}</span>`
