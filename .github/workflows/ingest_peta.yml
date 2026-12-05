@@ -9,6 +9,14 @@ on:
     - cron: "47 23 * * *"      # 07:47 WITA — cadangan
     - cron: "35 8 * * *"       # 16:35 WITA — sudah termasuk 00Z
   workflow_dispatch: {}
+  # Kode pembuat peta berubah -> langsung jalan, tidak perlu klik "Run workflow".
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ingest_peta.yml
+      - pipeline/ingest_peta.py
+      - pipeline/ingest_peta_model.py
+      - pipeline/logo_bmkg.png
 
 permissions:
   contents: write
