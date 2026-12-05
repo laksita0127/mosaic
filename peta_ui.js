@@ -10,17 +10,8 @@ const $ = id => document.getElementById(id);
 if(!$('petaArsipSection')) return;
 
 const A = window.PETA_ARSIP;
-const BMKG = 'https://web-meteo.bmkg.go.id/id/';
-const IDX = BMKG + 'model-prediksi-cuaca/nwp-parameter-cuaca/instability-indices/indonesia-ifs/';
 const MANUAL = [
-  ['BMKG SIGNATURE — dashboard meteorologi', 'https://signature.bmkg.go.id/aware/dashboard-met/#/'],
-  ['BMKG — SST & anomali SST (Asia Tenggara, harian)', BMKG + 'pengamatan/sea-surface-temperature-analysis'],
-  ['BMKG — K Index', IDX + 'k-indexs'],
-  ['BMKG — Showalter Index (SI)', IDX + 'showalter-index'],
-  ['BMKG — Lifted Index (LI)', IDX + 'lifted-index'],
-  ['BMKG — Analisis 00 UTC: streamline gradien & RH', BMKG + 'pengamatan/analisis-parameter-cuaca/analisis-model-00-utc'],
-  ['BMKG — Analisis 12 UTC: streamline gradien & RH', BMKG + 'pengamatan/analisis-parameter-cuaca/analisis-model-12-utc'],
-  ['BMKG — Analisis isobar (00 & 12 UTC)', BMKG + 'pengamatan/analisis-isobar'],
+  ['BMKG SIGNATURE — dashboard meteorologi (SST & anomali, K/SI/LI, RH, streamline, isobar; pindahan dari web-meteo)', 'https://signature.bmkg.go.id/aware/dashboard-met/#/'],
   ['BoM — Monitoring MJO', 'https://www.bom.gov.au/climate/mjo/#tabs=Monitoring'],
   ['BoM — Indeks SOI & Niño 3.4', 'https://www.bom.gov.au/climate/enso/indices.shtml'],
 ];

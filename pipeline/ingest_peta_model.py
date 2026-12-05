@@ -255,13 +255,13 @@ def main(root=P.ROOT, now=None, redo=False, fetch=download):
     today = now.astimezone(P.WITA).date()
     old = P.read_manifest(os.path.join(root, "peta_arsip.js"))
     days = old.get("days", {})
-    new, failed, newest_ok = 0, 0, False
+    new = 0
+    runs = wanted_runs(now)
     started = time.monotonic()
-    for run in wanted_runs(now):
+    for run in runs:
         date, hh = run.date().isoformat(), f"{run.hour:02d}"
         have = days.get(date, {}).get("maps", {})
         if not redo and all(f"{m['id']}_{hh}" in have for m in P.MODEL_MAPS):
-            newest_ok = True
             continue
         if new and time.monotonic() - started > BUDGET_MIN * 60:
             P.log("batas waktu — jam yang lebih lama dikerjakan run berikutnya")
@@ -271,7 +271,6 @@ def main(root=P.ROOT, now=None, redo=False, fetch=download):
                 F = read_fields(fetch(run, tmp))
             files = draw_all(F, run, os.path.join(root, "peta", date))
         except Exception as e:                                       # run belum terbit / sumber putus
-            failed += 1
             P.log(f"::warning::peta model {date} {hh}Z gagal: {str(e)[:150]}")
             continue
         day = days.setdefault(date, {})
@@ -285,9 +284,11 @@ def main(root=P.ROOT, now=None, redo=False, fetch=download):
         P.write_manifest(root, old, days, now)
     if new:
         return 0
-    if newest_ok and failed <= 1:                                    # hanya jam terbaru yang belum terbit
-        P.log("tidak ada jam analisis baru")
-        return 0
+    # tidak ada yang baru: normal bila arsip masih mutakhir (jam lama yang sudah hilang dari server tidak dihitung galat)
+    for run in runs[:3]:
+        if f"isobar_{run.hour:02d}" in days.get(run.date().isoformat(), {}).get("maps", {}):
+            P.log("tidak ada jam analisis baru")
+            return 0
     P.log("tidak ada peta model yang berhasil dibuat — arsip tidak diubah")
     return 1
 
