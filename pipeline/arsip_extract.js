@@ -49,5 +49,18 @@ window.__mosaicArsip = async function(maxWaitMs){
     });
     out.days[date] = day;
   }
+  // draf TAF WADB siklus 00Z BESOK (08.00 WITA, 24 jam) — selalu sesudah waktu arsip ini dibuat, jadi adil untuk diverifikasi
+  if(window.__taf && window.__taf.draft){
+    const start = Date.parse(today+'T00:00:00Z') + 24*3600e3, taf = { start: new Date(start).toISOString(), hours: 24 };
+    ['avg','ens'].forEach(src=>{
+      try{
+        const d = window.__taf.draft(start, 24, src);
+        taf[src] = d.text || null;
+        if(d.err) taf[src+'_err'] = d.err;
+        if(d.ensHour) taf.ens_pct = Array.from({ length:24 }, (_,k)=> d.ensHour[k]!=null ? d.ensHour[k] : null);     // peluang ≥1 mm (%) per jam
+      }catch(e){ taf[src] = null; taf[src+'_err'] = String(e).slice(0,200); }      // TAF gagal tidak boleh menggagalkan arsip prakiraan
+    });
+    out.taf = taf;
+  }
   return out;
 };

@@ -30,7 +30,7 @@ try {
   fs.writeFileSync(out, JSON.stringify(arc));
   const nRain = Object.values(res.days).map(d => Object.values(d.st).reduce((n, r) => n + r.ana.filter(x => x >= 4).length, 0));
   console.log(`arsip ${res.issue}: det ${res.det}, ens ${res.ens}, lapisan atas ${res.levels_ok ? 'ok' : 'TIDAK ADA'}, `
-    + `slot hujan H+0..3 = ${nRain.join('/')}; total ${Object.keys(arc.issues).length} hari, ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);
+    + `slot hujan H+0..3 = ${nRain.join('/')}; TAF ${res.taf && res.taf.avg && res.taf.ens ? 'tersimpan' : 'TIDAK LENGKAP'}; total ${Object.keys(arc.issues).length} hari, ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);
 } finally {
   await browser.close();
 }

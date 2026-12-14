@@ -656,5 +656,17 @@ function init(){
 function flash(id,msg){ const b = $(id); if(!b) return; const o = b.dataset.o || b.textContent; b.dataset.o = o; b.textContent = msg; setTimeout(()=>{ b.textContent = o; }, 1500); }
 window.initTaf = init;
 window.renderTaf = render;
-window.__taf = { parseMetar, parseMetarAll, checkTaf, computeClim };
+// untuk arsip harian (pipeline/arsip_extract.js): draf otomatis dengan opsi bawaan halaman, TANPA METAR & koreksi klimatologi
+// (keduanya hanya ada di browser prakirawan). src: 'avg' = kesepakatan model, 'ens' = peluang ensemble.
+function draft(start, hours, src){
+  const keep = [AP, CLIM, ACTIVE];
+  try{
+    AP = loadAirport(); CLIM = null; ACTIVE = null;
+    if(!AP) return { err:'data bandara belum tersedia' };
+    const opt = { light:false, tx:false, atm:true };
+    const r = (src==='ens' ? buildEnsTaf : buildTaf)(start, hours, opt, null);
+    return r.err ? { err:r.err } : { text: formatTaf(r, start, hours, start - H, opt), ensHour: r.ensHour };
+  } finally { [AP, CLIM, ACTIVE] = keep; }
+}
+window.__taf = { parseMetar, parseMetarAll, checkTaf, computeClim, draft };
 })();
