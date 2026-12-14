@@ -5,6 +5,7 @@
      • angin (VRB <3 kt; hembusan bila ≥10 kt di atas rata²; perubahan: arah ≥60° dgn ≥10 kt, kecepatan ≥10 kt, variasi hembusan ≥10 kt dgn rata² ≥15 kt), visibilitas (pembulatan SOP), cuaca signifikan (RA/+RA/TS…), awan <5000 ft + CB/TCU
      • BECMG 1–4 jam, TEMPO (<1 jam tiap kejadian, total < setengah jendela), PROB30/40 hanya bersama TEMPO, ambang perubahan signifikan SOP
    Bahan: konsensus 4 model deterministik (ECMWF·GFS·JMA·AIFS; JMA tanpa hembusan & CAPE -> rata² 3 model lain) titik bandara + peluang ensemble gabungan + METAR WADB yang ditempel.
+   Sumber "Ensemble": hujan/petir sepenuhnya dari peluang ensemble (lihat buildEnsTaf).
    INI DRAF berbasis model — wajib diperiksa/diubah senior forecaster sebelum diterbitkan.  Ekspor: window.initTaf()
    ========================================================================== */
 (function(){
@@ -93,7 +94,7 @@ function ensStripHTML(start, hours){
     + row('Hujan ≥5 mm (sedang)', p=>p.poe['5'], 'peluang hujan ≥5 mm dalam 3 jam — tanda hujan sedang/+RA')
     + row('±3 jam (≥1 mm)', p=>p.poe1w, 'peluang hujan di slot ini atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam')
     + `<tr><td style="text-align:left;padding:2px 6px" title="potensi petir: CAPE ECMWF & GFS ≥1000 J/kg + hujan model ≥2 mm/3 jam, siang–sore">⚡ potensi TS</td>${cells.map(c=>`<td style="padding:2px 6px">${c.ts?'⚡':''}</td>`).join('')}</tr>`
-    + `</tbody></table></div><div class="si-sub" style="color:var(--text-faint);line-height:1.5">Panduan: peluang ≥50% sepanjang beberapa slot → perubahan menetap (BECMG); peluang naik-turun / hanya 1–2 slot → TEMPO. Peluang belum dikalibrasi (cenderung terlalu tinggi & terlalu cepat; hujan nyata di Bima sering 3–6 jam lebih lambat). ⚡ ±separuhnya tanpa petir — tetap perlu radar/satelit/METAR.</div></details>`;
+    + `</tbody></table></div><div class="si-sub" style="color:var(--text-faint);line-height:1.5">Panduan (sama dengan sumber Ensemble): ≥50% TEMPO, 40–49% PROB40, 30–39% PROB30. Peluang dikalibrasi dengan hujan satelit se-wilayah bila arsipnya cukup; hujan di titik bandara bisa lebih jarang dan jamnya sering meleset beberapa jam. ⚡ ±separuhnya tanpa petir — tetap perlu radar/satelit/METAR.</div></details>`;
 }
 
 /* ---------------- keadaan per jam ---------------- */
@@ -126,7 +127,7 @@ function atmRules(atm){
   else if(atm.conv!=null && atm.conv>=1) Object.assign(P, { tsCape:800 });         // netral tetapi angin mengumpul di sekitar NTB
   return P;
 }
-function stateAt(ms, opt, noClim){
+function stateAt(ms, opt, noClim, force){          // force: 0 = tanpa hujan; 0.5/1/2/3 = hujan ditentukan pemanggil (sumber Ensemble)
   const i = AP.idx.get(ms); if(i==null) return null;
   const j = i+1;                                                   // precip Open-Meteo = jam sebelumnya -> jam [i,i+1) = nilai di i+1
   const w = windAt(i) || { dir:0, spd:0, mean:0, R:1, gust:null };
@@ -145,15 +146,16 @@ function stateAt(ms, opt, noClim){
   if(rain >= 7.6 || (poe && poe.p20>=0.5)) cls = 2;
   else if(rain >= P.raMm || (poe && poe.p5>=P.raPoe)) cls = 1;
   else if(rain >= P.lightMm || (poe && poe.p1>=P.lightPoe)) cls = 0.5;
-  const ts = (cape>=P.tsCape && rain>=P.tsMm) || tsVotes>=P.tsVotes || (poe && poe.p10>=P.tsPoe && cape>=P.tsPoeCape);
+  let ts = (cape>=P.tsCape && rain>=P.tsMm) || tsVotes>=P.tsVotes || (poe && poe.p10>=P.tsPoe && cape>=P.tsPoeCape);
   if(ts) cls = Math.max(cls, 3);
-  wx = cls===3 ? 'TSRA' : cls===2 ? '+RA' : cls===1 ? 'RA' : (cls===0.5 && opt.light) ? '-RA' : '';
+  if(force!=null){ cls = force; ts = force===3; }
+  wx = cls===3 ? 'TSRA' : cls===2 ? '+RA' : cls===1 ? 'RA' : (cls===0.5 && (opt.light || force!=null)) ? '-RA' : '';
   // --- visibilitas ---
   let vis = 9999, br = false;
   if(cls===3) vis = 4000; else if(cls===2) vis = 3000; else if(cls===1) vis = 5000; else if(cls===0.5) vis = 8000;
   if(!cls && RH>=96 && w.spd<4){ vis = 5000; br = true; }
   const gv = (AP.h['visibility_gfs_seamless'] && ACT().includes('gfs_seamless')) ? AP.h['visibility_gfs_seamless'][i] : null;
-  if(gv!=null && gv<4500) vis = Math.min(vis, gv);
+  if(gv!=null && gv<4500 && force!==0) vis = Math.min(vis, gv);
   vis = roundVis(vis);
   if(br && !wx) wx = 'BR';
   // --- awan ---
@@ -164,7 +166,7 @@ function stateAt(ms, opt, noClim){
   const L1 = layerFrom(coverLow, lcl); if(L1) layers.push(L1);
   let conv = null;
   if(ts) conv = { amt: cls>=2 ? 'SCT' : 'FEW', base: lcl, type:'CB' };
-  else if(cape>=800 && rain>=0.5) conv = { amt:'FEW', base: lcl, type:'TCU' };
+  else if(cape>=800 && rain>=0.5 && force==null) conv = { amt:'FEW', base: lcl, type:'TCU' };
   const ceil = (()=>{ const c = layers.find(l=>l.amt==='BKN'||l.amt==='OVC'); return c ? c.base : 99999; })();
   const st = { ms, w, wx, cls, vis, layers, conv, ceil, cape, rain, poe, T, Td, RH, ts };
   st.atm = atm.mode;
@@ -313,9 +315,74 @@ function weatherBlock(s, opt, forceFull){
   return parts;
 }
 /* ---------------- susun TAF ---------------- */
-function buildTaf(start, hours, opt, metar){
+/* ---------------- sumber "Ensemble" ----------------
+   Angin, visibilitas, awan = kesepakatan 4 model (tanpa hujan) + METAR, disusun dengan aturan yang sama (BECMG/TEMPO).
+   Hujan/petir = hanya dari peluang ensemble (>=1 mm/3 jam, terkalibrasi) per slot 3 jam: >=50% TEMPO, 40–49% PROB40 TEMPO,
+   30–39% PROB30 TEMPO, di bawah itu tidak ditulis. TS hanya bila CAPE 4 model pada slot itu juga mendukung.
+   Cek awal bandara vs SYNOP Bima (27 Nov–13 Des 2026): <30% -> hujan 2%; >=30% -> 33–50% (sampel masih sedikit). */
+const ENS_STEPS = [[50,'TEMPO',null], [40,'PROB',40], [30,'PROB',30]];
+function ensRainGroups(start, hours, opt){
+  const out = [], missing = [], byHour = [];
+  for(let k=0;k<hours;){
+    const e = ensPoe(start + k*H);
+    let n = 1; while(k+n < hours && (start + (k+n)*H) % (3*H) !== 0) n++;       // jam-jam sisa slot 3 jam ini
+    if(!e || e.p1==null){ for(let j=k;j<k+n;j++) missing.push(new Date(start + j*H).getUTCHours()); k += n; continue; }
+    const pc = Math.round(e.p1*100), step = ENS_STEPS.find(x=>pc >= x[0]);
+    if(step){
+      const hrs = Array.from({ length:n }, (_,j)=> start + (k+j)*H);
+      const cape = Math.max(...hrs.map(ms=>meanVar('cape', AP.idx.get(ms)) ?? 0));
+      const ts = cape >= atmRules(atmFor(hrs[0], opt)).tsCape;
+      const cls = ts ? 3 : (e.p20>=0.5 ? 2 : ((opt.light && e.p5!=null && e.p5<0.2) ? 0.5 : 1));
+      const g = { type:step[1], pct:step[2], from:k, to:k+n, cls, p1:pc };
+      const last = out[out.length-1];
+      if(last && last.to===g.from && last.type===g.type && last.pct===g.pct && last.cls===g.cls){ last.to = g.to; last.p1 = Math.max(last.p1, pc); }
+      else out.push(g);
+    }
+    for(let j=k;j<k+n;j++) byHour[j] = pc;
+    k += n;
+  }
+  return { groups:out, missing, byHour };
+}
+// kelompok angin/awan (BECMG) tidak boleh menutupi jendela hujan: dicarikan jam kosong terdekat, bila tidak ada jendela hujan dibelah
+function mergeGroups(dry, rain, hours){
+  const hit = (a, b, list) => list.some(x=> a < x.to && b > x.from);
+  const placed = [];
+  dry.forEach(g=>{
+    if(hit(g.from, g.to, rain) || hit(g.from, g.to, placed)){
+      let found = null;
+      for(const d of [0,-1,1,-2,2,-3,3]) for(const len of [2,1]){
+        const a = g.from + d, b = a + len;
+        if(!found && a >= 0 && b <= hours && !hit(a, b, rain) && !hit(a, b, placed)) found = [a, b];
+      }
+      if(found){ g.from = found[0]; g.to = found[1]; }
+      else {
+        g.to = Math.min(hours, g.from + 1);
+        rain = rain.flatMap(r=> !hit(g.from, g.to, [r]) ? [r] : [Object.assign({}, r, { to:g.from }), Object.assign({}, r, { from:g.to })].filter(x=>x.to > x.from));
+      }
+    }
+    placed.push(g);
+  });
+  return placed.concat(rain).sort((a,b)=>a.from-b.from);
+}
+function buildEnsTaf(start, hours, opt, metar){
+  const res = buildTaf(start, hours, opt, metar, 0); if(res.err) return res;
+  const E = ensRainGroups(start, hours, opt);
+  if(E.missing.length === hours) return { err:'Peluang ensemble bandara belum tersedia untuk masa berlaku ini — tunggu pembaruan data atau pilih sumber lain.' };
+  const rain = E.groups.map(g=>{
+    const st = repr(Array.from({ length:g.to-g.from }, (_,j)=> stateAt(start + (g.from+j)*H, opt, false, g.cls)));
+    return Object.assign(g, { st });
+  });
+  const groups = mergeGroups(res.groups, rain, hours);
+  groups.forEach(g=>{ if(g.p1!=null){ const prev = res.S[g.from]; g.prev = prev; g.st = Object.assign({}, g.st, { w: prev.w }); } });
+  res.groups = groups;
+  res.ensHour = E.byHour;
+  res.notes.push('Hujan/petir dari peluang ensemble (≥50% TEMPO, 40–49% PROB40, 30–39% PROB30); angin, visibilitas, dan awan dari kesepakatan 4 model.');
+  if(E.missing.length) res.notes.push(`PERHATIAN: peluang ensemble tidak tersedia pada ${ranges(E.missing)} — hujan pada jam itu belum dinilai.`);
+  return res;
+}
+function buildTaf(start, hours, opt, metar, force){
   const S = [];
-  for(let k=0;k<hours;k++){ const s = stateAt(start + k*H, opt); if(!s) return { err:`Data model bandara tidak mencakup ${witaStr(start + k*H)} — tunggu pembaruan data.` }; S.push(s); }
+  for(let k=0;k<hours;k++){ const s = stateAt(start + k*H, opt, false, force); if(!s) return { err:`Data model bandara tidak mencakup ${witaStr(start + k*H)} — tunggu pembaruan data.` }; S.push(s); }
   const notes = [];
   if(metar){
     const age = (start - metar.ms)/H;
@@ -356,7 +423,7 @@ function buildTaf(start, hours, opt, metar){
     }
     h = r+1;
   }
-  // PROB30/40 dinonaktifkan sementara (peluang ensemble belum dikalibrasi) — TAF difokuskan pada BECMG & TEMPO.
+  // PROB30/40 hanya ditulis pada sumber Ensemble (buildEnsTaf); sumber model deterministik tetap BECMG & TEMPO.
   groups.sort((a,b)=>a.from-b.from || (a.type==='PROB') - (b.type==='PROB'));
   // SOP: hindari periode kelompok perubahan yang tumpang tindih -> rapikan berurutan
   for(let k=1;k<groups.length;k++){
@@ -497,11 +564,11 @@ function agreementHTML(start, hours, opt, src){
     <div class="si-sub" style="margin-top:4px;line-height:1.5">${sum.join('<br>')}<br><span class="dim">· = tanpa hujan signifikan, – = hujan ringan, RA / +RA = sedang / lebat, TS = petir. <b>*n/N</b> = hanya n dari N model menunjukkan hujan sedang/petir. ◀ = model yang dipakai menyusun TAF.</span></div></details>`;
 }
 function compareHTML(start, hours, opt, metar, cur){
-  const items = [{ k:'avg', lab:`Kesepakatan ${AP.models.length} model`, list:null }].concat(AP.models.map(m=>({ k:m, lab:MODEL_LABEL[m]||m, list:[m] })));
+  const items = [{ k:'avg', lab:`Kesepakatan ${AP.models.length} model`, list:null }, { k:'ens', lab:'Ensemble (peluang hujan)', list:null }].concat(AP.models.map(m=>({ k:m, lab:MODEL_LABEL[m]||m, list:[m] })));
   const issue = start - H;
   const rows = items.map(it=>{
     let txt;
-    try{ ACTIVE = it.list; const r = buildTaf(start, hours, opt, metar); txt = r.err ? r.err : formatTaf(r, start, hours, issue, opt); }
+    try{ ACTIVE = it.list; const r = (it.k==='ens' ? buildEnsTaf : buildTaf)(start, hours, opt, metar); txt = r.err ? r.err : formatTaf(r, start, hours, issue, opt); }
     catch(e){ txt = '(gagal: ' + e.message + ')'; } finally { ACTIVE = null; }
     return `<div style="margin:6px 0"><div class="si-sub"><b>${it.lab}</b> ${cur===it.k ? '<span style="color:var(--accent)">◀ dipakai di atas</span>' : `<a href="#" data-src="${it.k}">pakai ini</a>`}</div>`
       + `<pre style="margin:2px 0 0;font-family:'IBM Plex Mono',monospace;font-size:12px;white-space:pre-wrap;background:var(--panel-alt);padding:6px 8px;border-radius:var(--radius)">${esc(txt)}</pre></div>`;
@@ -515,8 +582,10 @@ function render(){
   const box = $('tafOut'), chk = $('tafChecks'), basis = $('tafBasis'), meta = $('tafMeta'), agree = $('tafAgree');
   if(!AP){ box.value = ''; meta.textContent = 'Data bandara (det_data.js › airport) belum tersedia — jalankan workflow "Update model deterministik".'; chk.innerHTML = ''; basis.innerHTML = ''; agree.innerHTML = ''; if($('tafCompare')) $('tafCompare').innerHTML = ''; return; }
   const sset = $('tafSrc');
-  if(!sset.options.length){ sset.innerHTML = `<option value="avg">Kesepakatan (rata-rata ${AP.models.length} model)</option>` + AP.models.map(m=>`<option value="${m}">${MODEL_LABEL[m]||m}</option>`).join(''); }
-  const src = sset.value === 'avg' ? null : sset.value;
+  if(!sset.options.length){ sset.innerHTML = `<option value="avg">Kesepakatan (rata-rata ${AP.models.length} model)</option><option value="ens">Ensemble (peluang hujan ±170 skenario)</option>` + AP.models.map(m=>`<option value="${m}">${MODEL_LABEL[m]||m}</option>`).join(''); }
+  const isEns = sset.value === 'ens';
+  const src = (sset.value === 'avg' || isEns) ? null : sset.value;
+  const build = isEns ? buildEnsTaf : buildTaf;
   const start = +sel.value, hours = +$('tafHours').value, opt = { light: $('tafLight').checked, tx: $('tafTX').checked, atm: $('tafAtm') ? $('tafAtm').checked : false };
   // --- METAR: basis data tersimpan + yang sedang diketik (belum disimpan) ---
   const typed = $('tafMetar').value, typedList = typed.trim() ? parseMetarAll(typed, Date.now()) : [];
@@ -529,7 +598,7 @@ function render(){
   $('tafMetarInfo').textContent = db.length ? `${db.length} laporan METAR (${days} hari, ${hhmmUTC(db[0].ms)}–${hhmmUTC(db[db.length-1].ms)}). ` + (CLIM ? `Koreksi lokal AKTIF (${CLIM.n} laporan / ${CLIM.days} hari).` : ($('tafClim').checked ? 'Koreksi lokal belum aktif — butuh METAR dari ≥3 hari.' : 'Koreksi lokal dimatikan.')) : 'Belum ada METAR.';
   ACTIVE = src ? [src] : null;
   let res;
-  try{ res = buildTaf(start, hours, opt, metar); } finally { ACTIVE = null; }
+  try{ res = build(start, hours, opt, metar); } finally { ACTIVE = null; }
   if(res.err){ box.value = ''; meta.textContent = res.err; chk.innerHTML = ''; basis.innerHTML = ''; agree.innerHTML = ''; return; }
   const issue = start - 1*H;
   ACTIVE = src ? [src] : null;
@@ -538,7 +607,7 @@ function render(){
   box.dataset.auto = auto; box.value = saved && saved.text ? saved.text : auto;
   const climNotes = [];
   if(CLIM){ const hrs = [...new Set(res.S.map(x=>new Date(x.ms).getUTCHours()))].filter(h=>CLIM.byHour[h]); climNotes.push(`Angin/visibilitas dikoreksi dengan klimatologi METAR ${CLIM.days} hari pada ${hrs.length} jam validitas.`); }
-  $('tafNote').textContent = (saved && saved.text ? 'Menampilkan versi yang kamu edit (tombol "Susun ulang" untuk kembali ke otomatis). ' : '') + `Sumber: ${src ? (MODEL_LABEL[src]||src) : 'kesepakatan ' + AP.models.length + ' model'}. ` + res.notes.concat(climNotes).join(' ');
+  $('tafNote').textContent = (saved && saved.text ? 'Menampilkan versi yang kamu edit (tombol "Susun ulang" untuk kembali ke otomatis). ' : '') + `Sumber: ${isEns ? 'ensemble (hujan) + kesepakatan ' + AP.models.length + ' model (angin, visibilitas, awan)' : (src ? (MODEL_LABEL[src]||src) : 'kesepakatan ' + AP.models.length + ' model')}. ` + res.notes.concat(climNotes).join(' ');
   updateChecks(hours);
   agree.innerHTML = agreementHTML(start, hours, opt, src);
   if($('tafEns')) $('tafEns').innerHTML = ensStripHTML(start, hours);
@@ -551,7 +620,7 @@ function render(){
       const TXT = { dry:['menghambat hujan','var(--good)','syarat RA & TS diperketat (TS butuh ≥3 model atau CAPE ≥1000 dengan hujan ≥3 mm)'], wet:['mendukung hujan','var(--bad)','syarat RA & TS dilonggarkan (CAPE ≥800 cukup)'], neutral:['netral','var(--text-dim)','aturan dasar'] };
       const rows = days.map(d=>{ const a = atmFor(Date.parse(d+'T12:00:00Z') - 8*H, opt), t = TXT[a.mode]; const cv = a.conv!=null && a.mode==='neutral' && a.conv>=1 ? ' + angin mengumpul di sekitar NTB (syarat CAPE TS 800)' : '';
         return `<div><b>${new Date(d+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short'})}</b>: <span style="color:${t[1]};font-weight:600">${t[0]}</span> (${a.pro} pendukung / ${a.con} penghambat) → ${t[2]}${cv}.${a.note ? ` <span class="dim" style="color:var(--text-faint)">${esc(a.note)}</span>` : ''}</div>`; }).join('');
-      atmEl.innerHTML = `<div class="si-sub" style="line-height:1.55;padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel-alt)"><b>Dasar analisis dinamika atmosfer</b> (wilayah Bima, sama dengan tabel produk "Hasil analisis"; hanya memengaruhi hujan/petir, tidak mengubah angin):${rows || '<div>belum tersedia</div>'}${window.__anLevels ? '' : '<div class="dim" style="color:var(--text-faint)">Data lapisan atas masih dimuat — penyesuaian akan terpasang otomatis.</div>'}</div>`;
+      atmEl.innerHTML = `<div class="si-sub" style="line-height:1.55;padding:6px 8px;border-left:3px solid var(--accent);background:var(--panel-alt)"><b>Dasar analisis dinamika atmosfer</b> (wilayah Bima, sama dengan tabel produk "Hasil analisis"; hanya memengaruhi hujan/petir, tidak mengubah angin${isEns ? '; pada sumber Ensemble hanya syarat CAPE untuk TS yang ikut berubah' : ''}):${rows || '<div>belum tersedia</div>'}${window.__anLevels ? '' : '<div class="dim" style="color:var(--text-faint)">Data lapisan atas masih dimuat — penyesuaian akan terpasang otomatis.</div>'}</div>`;
     }
   }
   const cmpEl = $('tafCompare');
@@ -560,9 +629,10 @@ function render(){
     cmpEl.querySelectorAll('a[data-src]').forEach(a=>{ a.onclick = e=>{ e.preventDefault(); sset.value = a.dataset.src; render(); }; });
   }
   // tabel dasar penyusunan
-  const rows = res.S.map((s,k)=>{ const hh = new Date(s.ms).getUTCHours(), c = CLIM && CLIM.byHour[hh]; return `<tr><td>${pad(hh)}Z</td><td>${windCode(s.w)}</td><td>${s.vis}</td><td>${s.wx||'—'}</td><td>${[...cloudCodes(s)].join(' ')||'NSC'}</td><td>${s.poe ? Math.round(s.poe.p5*100)+'%' : '—'}</td><td>${Math.round(s.cape)}</td><td>${s.rain.toFixed(1)}</td><td>${s.atm==='dry'?'menghambat':(s.atm==='wet'?'mendukung':'netral')}</td><td>${c ? `${c.dir==null?'VRB':pad(Math.round(c.dir/10)*10%360||360,3)}/${Math.round(c.spd)}kt (n=${c.n})` : '—'}</td></tr>`; }).join('');
-  basis.innerHTML = `<details><summary style="cursor:pointer;font-size:12px;color:var(--text-dim)">Dasar penyusunan per jam (${src ? (MODEL_LABEL[src]||src) : 'konsensus '+AP.models.length+' model'}${metar?' + METAR terbaru':''}${CLIM?' + klimatologi METAR':''})</summary>
-    <div class="produk-wrap" style="margin-top:6px"><table class="an-tbl"><thead><tr><th>UTC</th><th>Angin</th><th>Vis</th><th>Cuaca</th><th>Awan</th><th>P(≥5 mm/3j)</th><th>CAPE</th><th>Hujan mm/j</th><th>Atmosfer</th><th>METAR biasa</th></tr></thead><tbody>${rows}</tbody></table></div>
+  const rainAt = k => { const g = res.groups.find(x=>x.p1!=null && k>=x.from && k<x.to); return g ? (g.type==='PROB' ? 'PROB'+g.pct+' ' : 'TEMPO ') + g.st.wx : ''; };
+  const rows = res.S.map((s,k)=>{ const hh = new Date(s.ms).getUTCHours(), c = CLIM && CLIM.byHour[hh]; return `<tr><td>${pad(hh)}Z</td><td>${windCode(s.w)}</td><td>${s.vis}</td><td>${(isEns ? rainAt(k) : s.wx)||'—'}</td><td>${[...cloudCodes(s)].join(' ')||'NSC'}</td><td>${isEns ? (res.ensHour[k]!=null ? res.ensHour[k]+'%' : '—') : (s.poe ? Math.round(s.poe.p5*100)+'%' : '—')}</td><td>${Math.round(s.cape)}</td><td>${s.rain.toFixed(1)}</td><td>${s.atm==='dry'?'menghambat':(s.atm==='wet'?'mendukung':'netral')}</td><td>${c ? `${c.dir==null?'VRB':pad(Math.round(c.dir/10)*10%360||360,3)}/${Math.round(c.spd)}kt (n=${c.n})` : '—'}</td></tr>`; }).join('');
+  basis.innerHTML = `<details><summary style="cursor:pointer;font-size:12px;color:var(--text-dim)">Dasar penyusunan per jam (${isEns ? 'ensemble + konsensus '+AP.models.length+' model' : (src ? (MODEL_LABEL[src]||src) : 'konsensus '+AP.models.length+' model')}${metar?' + METAR terbaru':''}${CLIM?' + klimatologi METAR':''})</summary>
+    <div class="produk-wrap" style="margin-top:6px"><table class="an-tbl"><thead><tr><th>UTC</th><th>Angin</th><th>Vis</th><th>Cuaca</th><th>Awan</th><th>P(≥${isEns ? 1 : 5} mm/3j)</th><th>CAPE</th><th>Hujan mm/j</th><th>Atmosfer</th><th>METAR biasa</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="si-sub dim" style="margin-top:4px;line-height:1.5">Visibilitas, dasar awan, dan CB/TCU diturunkan dengan aturan sederhana dari hujan, RH, selisih suhu–titik embun (LCL), tutupan awan, dan CAPE — model tidak memprakirakannya langsung. Kolom terakhir = angin METAR yang biasa tercatat pada jam itu (median kecepatan, arah rata²) bila ≥3 hari METAR tersedia. Periksa terhadap METAR, radar, dan satelit.</div></details>`;
 }
 function updateChecks(hours){
