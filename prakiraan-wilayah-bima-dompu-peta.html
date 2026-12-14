@@ -173,6 +173,8 @@
   table.produk td.kec{text-align:left;font-weight:600;color:var(--text);position:sticky;left:0;background:var(--panel);}
   table.produk tr.grp td{background:var(--panel-alt);text-align:left;font-weight:700;color:var(--accent);letter-spacing:0.5px;font-size:11px;}
   table.produk td.num{font-family:'IBM Plex Mono',monospace;}
+  .nmod{margin-left:4px;font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:400;color:var(--text-faint);}
+  .nmod.kuat{font-weight:700;color:var(--text);}
   .wx{display:inline-flex;align-items:center;gap:4px;}
   .wx .dot{width:8px;height:8px;border-radius:50%;flex:none;}
   .wx-0{color:var(--text-faint);}          /* cerah */
@@ -269,7 +271,7 @@
 
   @media print{
     body{padding:0;background:#fff;}
-    .tsmark{display:none !important;}
+    .tsmark,.nmod{display:none !important;}
     .wrap>*:not(#produkSection){display:none !important;}
     #produkSection{margin:0;}
     #produkSection .sec-title,.produk-controls,.produk-legend{display:none !important;}
@@ -1737,7 +1739,7 @@ function slotAgg(pi, hidx, dateStr, slotHour, src){
     const p1 = pp.poe['1'];
     // hujan bila >= PENS_THR skenario memprakirakan >=1 mm/3 jam; intensitas dari skenario tengah (median)
     let wcat = p1 >= thr ? nbUpgrade(wxFromPrecip3(Math.max(pp.p50 || 0, 0.5)), pi, dateStr, slotHour) : cloudCatOf(pi, hidx, dateStr, slotHour);
-    // tanda ▲/▼ = hasil berubah karena kondisi atmosfer dibanding ambang biasa 50%
+    // tanda ▲/▼ = hasil berubah karena kondisi atmosfer dibanding ambang biasa PENS_THR
     const shift = src==='pensana' && (p1>=thr) !== (p1>=PENS_THR) ? (p1>=thr ? 'up' : 'down') : null;
     return Object.assign({}, base, { wcat, shift, env, pens:p1, pensW:pp.poe1w, pens10:pp.poe['10'], pensThr:thr, tsPot: tsPotential(pi, hidx, dateStr, slotHour, wcat, env.mode) });
   }
@@ -1797,10 +1799,11 @@ function slotVotes(pi, hidx, dateStr, slotHour){
 // Ambang "model basah": >= 1 mm per 3 jam (sama dengan ambang peluang ensemble)
 const WET_MM = 1.0;
 // Tabel produk "Peluang ensemble": kotak ditulis hujan bila peluang gabungan >=1 mm/3 jam mencapai ambang ini.
-// SEMENTARA 50% (= skenario tengah hujan); disesuaikan setelah arsip ensemble vs CMORPH cukup (tab Verifikasi).
-const PENS_THR = 0.5;
-// "Peluang ensemble + kondisi atmosfer": ambang peluang menurut penilaian atmosfer (SEMENTARA, belum teruji — arsip ensemble baru mulai)
-const PENS_THR_ENV = { dry:0.65, neutral:0.5, wet:0.4 };
+// 35% (semula 50%): uji 2–12 Des 2026 vs CMORPH (H+1..H+3, peluang terkalibrasi): hujan tertangkap 31% -> 48%, alarm palsu 46% -> 54%,
+// CSI +0,06. Data baru 12 hari — cek ulang awal Januari 2027.
+const PENS_THR = 0.35;
+// "Peluang ensemble + kondisi atmosfer": ambang peluang menurut penilaian atmosfer (selisih terhadap ambang biasa SEMENTARA, belum teruji)
+const PENS_THR_ENV = { dry:0.5, neutral:0.35, wet:0.25 };
 // POTENSI PETIR (pengganti kode petir ICON): semua model yang punya CAPE (ECMWF & GFS) menunjukkan CAPE >=1000 J/kg dalam slot ini
 // DAN minimal satu di antaranya memprakirakan hujan >=2 mm/3 jam, hanya slot siang–sore. Diuji terhadap laporan petir SYNOP
 // (ww 17/29/91–99) Bima + Denpasar, Sumbawa Besar, Maumere, Waingapu, Kupang, 31 Jul–26 Nov 2026, lead 0 (pipeline/verify_petir.py):
@@ -1936,7 +1939,11 @@ function consensusCat(pi, hidx, dateStr, slotHour, mm, mode){
     wetOk = sm!=null && (sm >= MODEL_W.smoothThr[mode||'neutral'] || strong);
     if(sm!=null) mmCat = Math.max(mm||0, sm);
   }
-  if(wetOk && (poe1==null || poe1>=poeMin || strong)){
+  // JAM 08.00–11.00: hujan hanya bila >=3 dari 4 model basah. Model global memicu hujan terlalu pagi (stasiun Bima: hujan pagi ±1 hari
+  // dari 13–30). Uji arsip 28 Nov–12 Des 2026 (H+1..H+3): kotak hujan jam 08 11% -> 7%, yang terjadi 3,0 -> 3,5 dari 10,
+  // CSI semua jam tetap (0,341 -> 0,342), hujan pagi tertangkap 13 -> 9 dari 55.
+  if(slotHour===8 && wet < Math.ceil(0.75*V.filter(v=>v.mm!=null).length)) wetOk = false;
+  if(wetOk &&(poe1==null || poe1>=poeMin || strong)){
     let cat = nbUpgrade(wxFromPrecip3(mmCat), pi, dateStr, slotHour);
     if(cat){
       if(ts>=(mode==='wet'?1:2) && mmCat>=(mode==='wet'?3:5)) cat = withThunder(cat);   // kode petir model (GFS) -> Hujan Petir / Lebat+Petir sesuai intensitas
@@ -2177,12 +2184,21 @@ function renderProdukTable(){
         }
         const tsMark = (a.tsPot && !jr) ? `<span class="tsmark" title="${TS_TIP}" style="margin-left:3px;cursor:help">⚡</span>` : '';
         if(a.tsPot && !jr) nTs++;
+        // berapa model yang basah (>=1 mm/3 jam) di kotak hujan — pegangan seberapa bisa dipercaya; bukan bagian produk (tak ikut TSV/cetak)
+        let nMod = '', nTip = '';
+        if((src==='avg' || src==='ana') && !jr && w.rank>=4){
+          const V = slotVotes(pi, hidx, date, sh).filter(v=>v.mm!=null), n = V.filter(v=>v.mm>=WET_MM).length;
+          if(V.length){
+            nMod = `<span class="pct nmod${n>=3?' kuat':''}">${n}/${V.length}</span>`;
+            nTip = `${n} dari ${V.length} model memprakirakan hujan ≥1 mm. `;
+          }
+        }
         const clickable = dis || jr || (a.tsPot && !jr);
         if(clickable) cls += ' justcell';
         const tip = jr
           ? `Justifikasi prakirawan (${jr.dasar||'-'}): ${jr.kategori}${jr.catatan?' — '+jr.catatan:''}`
-          : (a.tsPot ? '⚡ ' + TS_TIP + ' ' : '') + (a.pens!=null ? `Peluang hujan ≥1 mm: ${Math.round(a.pens*100)}%` + (a.pensW!=null ? ` · dalam ±3 jam: ${Math.round(a.pensW*100)}%` : '') + (a.pens10!=null ? ` · ≥10 mm: ${Math.round(a.pens10*100)}%` : '') + '. ' : '') + (dis?'Model terbelah — klik untuk justifikasi. ':'') + (a.shift ? (a.shift==='up' ? 'Dinaikkan oleh analisis atmosfer (mendukung hujan). ' : 'Diturunkan oleh analisis atmosfer (menghambat hujan). ') : '') + (a.precip3!=null?`hujan 3j ≈ ${a.precip3.toFixed(1)} mm`:'');
-        return `<td class="${cls.trim()}"${clickable?` data-pi="${pi}" data-sh="${sh}"`:''} title="${tip.replace(/"/g,'&quot;')}">${startMark}<span class="wx ${w.cls}"><span class="dot" style="background:currentColor"></span>${w.txt}</span>${tsMark}${a.shift==='up'?' <sup style="color:var(--bad)">▲</sup>':(a.shift==='down'?' <sup style="color:var(--good)">▼</sup>':'')}${badge}${pctHtml}</td>`;
+          : (a.tsPot ? '⚡ ' + TS_TIP + ' ' : '') + (a.pens!=null ? `Peluang hujan ≥1 mm: ${Math.round(a.pens*100)}%` + (a.pensW!=null ? ` · dalam ±3 jam: ${Math.round(a.pensW*100)}%` : '') + (a.pens10!=null ? ` · ≥10 mm: ${Math.round(a.pens10*100)}%` : '') + '. ' : '') + nTip + (dis?'Model terbelah — klik untuk justifikasi. ':'') + (a.shift ? (a.shift==='up' ? 'Dinaikkan oleh analisis atmosfer (mendukung hujan). ' : 'Diturunkan oleh analisis atmosfer (menghambat hujan). ') : '') + (a.precip3!=null?`hujan 3j ≈ ${a.precip3.toFixed(1)} mm`:'');
+        return `<td class="${cls.trim()}"${clickable?` data-pi="${pi}" data-sh="${sh}"`:''} title="${tip.replace(/"/g,'&quot;')}">${startMark}<span class="wx ${w.cls}"><span class="dot" style="background:currentColor"></span>${w.txt}</span>${nMod}${tsMark}${a.shift==='up'?' <sup style="color:var(--bad)">▲</sup>':(a.shift==='down'?' <sup style="color:var(--good)">▼</sup>':'')}${badge}${pctHtml}</td>`;
       }).join('');
       body += `<tr><td class="kec">${shortKec(STATION_POINTS[pi].name)}</td>${cells}` +
         `<td class="num">${ext.tmin??'—'}</td><td class="num">${ext.tmax??'—'}</td>` +
@@ -2216,7 +2232,7 @@ function renderProdukTable(){
         + `<b>▸</b> = jam pertama hujan diperkirakan <b>mulai</b>. Lihat juga angka yang naik pelan-pelan sebelumnya — itu tanda hujan mulai mendekat.<br>`
         + `<b>(±3j xx%)</b> = peluang hujan terjadi di jam itu <i>atau</i> 3 jam sebelum/sesudahnya. Model sering meleset beberapa jam, jadi angka ini menunjukkan seberapa mungkin hujan "sekitar" jam itu.<br>`
         + `<span style="color:var(--text-dim)">Bukan berarti ${T}% wilayah kecamatan basah atau hujan selama ${T}% waktu — hanya <b>seberapa yakin</b> hujan terjadi. `
-        + `Kecamatan yang berdekatan bisa bernilai sama karena kotak hitung ensemble ±25 km. Ambang ${T}% masih sementara sampai arsip prakiraan cukup untuk diuji.</span>`
+        + `Kecamatan yang berdekatan bisa bernilai sama karena kotak hitung ensemble ±25 km. Ambang ${T}% dipilih dari uji 2–12 Des 2026 (hujan tertangkap ±5 dari 10, alarm palsu ±5 dari 10) dan akan dicek ulang awal Januari.</span>`
         + (src==='pensana' ? `<div style="margin-top:6px"><b>+ kondisi atmosfer:</b> ambang hujan mengikuti penilaian atmosfer wilayah — <b>menghambat ≥${Math.round(PENS_THR_ENV.dry*100)}%</b>, netral ≥${Math.round(PENS_THR_ENV.neutral*100)}%, <b>mendukung ≥${Math.round(PENS_THR_ENV.wet*100)}%</b>. <sup style="color:var(--bad)">▲</sup>/<sup style="color:var(--good)">▼</sup> = kotak berubah karena kondisi atmosfer.</div>` : '')
         + `</div>`;
     }
@@ -2243,9 +2259,11 @@ function renderProdukTable(){
         return '<br><b>Bobot model:</b> ' + (!on ? 'dimatikan (semua model sama).' : I.active
           ? `rata² curah hujan dibobot kinerja ${MODEL_W.winDays} hari terakhir (suara model tetap sama) — ` + MODEL_W.keys.map(k=>`${MODELS.find(m=>m.key===k).label} ×${I.w[k].toFixed(2)}`).join(', ') + '. Atur di tab Verifikasi.'
           : `bobot sama (${I.reason}).`) + ' '; })() : '')
-    + (src==='pens' ? `<br><b>Peluang ensemble</b> = dari ±170 skenario 4 model ensemble (ECMWF, AIFS, GEFS, ICON-EPS; bobot sama per model). Angka di bawah kategori = <b>peluang hujan ≥1 mm dalam slot 3 jam itu</b>; kotak ditulis hujan bila peluang ≥${Math.round(PENS_THR*100)}%, intensitas dari skenario tengah. <b>▸</b> = slot pertama hujan (perkiraan <b>mulai hujan</b>). "(±3j xx%)" = peluang hujan terjadi di slot itu atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam. Ambang ${Math.round(PENS_THR*100)}% bersifat sementara sampai arsip ensemble cukup untuk diuji. Hari tanpa data ensemble memakai Hasil analisis. Salin TSV tetap tanpa persen (format produk). ` : '')
+    + (src==='pens' ? `<br><b>Peluang ensemble</b> = dari ±170 skenario 4 model ensemble (ECMWF, AIFS, GEFS, ICON-EPS; bobot sama per model). Angka di bawah kategori = <b>peluang hujan ≥1 mm dalam slot 3 jam itu</b>; kotak ditulis hujan bila peluang ≥${Math.round(PENS_THR*100)}%, intensitas dari skenario tengah. <b>▸</b> = slot pertama hujan (perkiraan <b>mulai hujan</b>). "(±3j xx%)" = peluang hujan terjadi di slot itu atau 3 jam sebelum/sesudahnya — model sering meleset beberapa jam. Ambang ${Math.round(PENS_THR*100)}% berasal dari uji 2–12 Des 2026 dan akan dicek ulang awal Januari. Hari tanpa data ensemble memakai Hasil analisis. Salin TSV tetap tanpa persen (format produk). ` : '')
     + (src==='ens' ? '<br>ECMWF ENS: RH tidak tersedia; kalau data ENS terakhir belum sinkron gridnya, jam bisa geser ±1. ' : '')
     + (sbActive() ? `<br><b>Suhu, RH, angin</b> Bandara, Kota Bima, Palibelo, Woha, Bolo <b>dikoreksi dengan pengamatan SYNOP Bima</b> (bias per model & jam, ${window.SYNOP_BIAS.period[0]}–${window.SYNOP_BIAS.period[1]}): model terlalu lemah untuk angin laut siang–sore & terlalu dingin malam hari. Atur di tab Verifikasi. ` : '')
+    + ((src==='avg' || src==='ana') ? '<br><b>Angka kecil di kotak hujan</b> (mis. <b>3/4</b>) = jumlah model yang memprakirakan hujan ≥1 mm/3 jam. Uji 10 Nov–12 Des 2026, hujan jam 11.00 & 14.00 yang benar terjadi: <b>4/4 ±7 dari 10</b>, 3/4 ±5–6 dari 10, 2/4 ke bawah ±3–4 dari 10 (hampir sama dengan tanpa prakiraan — anggap "berpotensi", pastikan dengan radar/satelit). Jam tepatnya sering meleset ±3 jam. Tidak ikut Salin TSV/Cetak.' : '')
+    + ((src==='avg' || src==='ana') ? '<br><b>Jam 08.00</b> hanya ditulis hujan bila minimal <b>3 dari 4 model</b> memprakirakan hujan (model sering memulai hujan terlalu pagi). Bila di lapangan atau radar terlihat hujan, ubah lewat justifikasi.' : '')
     + `<br><b>Hujan Sedang</b> juga ditulis bila kotak sudah hujan dan rata² model ≥${NB_MM} mm/3 jam di titik mana pun dalam ${NB_KM} km (model meratakan hujan konvektif; uji CMORPH: kejadian ≥5 mm tertangkap 56%, sebelumnya 1%). Hujan Lebat/Sangat Lebat hanya bila model sendiri ≥10/20 mm — model global hampir tidak mampu memprakirakan hujan lebat lokal.`
     + `<br><b>⚡</b> = potensi petir siang–sore (CAPE ECMWF & GFS ≥${TS_CAPE} J/kg + hujan model ≥${TS_MM} mm/3 jam; ±separuh tanda tanpa petir) — penanda, bukan kategori; tidak ikut Salin TSV/Cetak.`
     + `<br><b>Legenda cuaca:</b> ${WX_LEGEND}. Dari curah hujan 3-jam + kode cuaca model. <b>Bukan produk resmi BMKG</b> — alat bantu keputusan.`;
